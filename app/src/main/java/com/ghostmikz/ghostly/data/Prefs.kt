@@ -240,7 +240,6 @@ object Prefs {
         if (on && !scrobbleOn.value) return
         nowPlayingOn.set(on)
     }
-    fun setSkipSilence(on: Boolean) = skipSilenceOn.set(on)
 
     /** True when this build has a Last.fm API key + secret baked in. */
     val lastfmAvailable: Boolean

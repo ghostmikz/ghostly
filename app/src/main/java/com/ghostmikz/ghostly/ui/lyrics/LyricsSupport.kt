@@ -82,8 +82,3 @@ internal fun Modifier.bleedHorizontally(gutter: Dp): Modifier = layout { measura
     layout(width, placeable.height) { placeable.place(-(placeable.width - width) / 2, 0) }
 }
 
-/** BitChord's lyrics_intro_lines: shown while the run-up to the first sung line plays. */
-internal val LYRICS_INTRO_LINES = listOf(
-    "The beat is landing", "The song is starting", "Warming up", "Setting the mood", "Bass first, words later", "Wait for it",
-    "Feel that build", "Just the groove for now", "The hook is on the way", "Let it breathe", "Cue the vocals", "First notes in",
-)

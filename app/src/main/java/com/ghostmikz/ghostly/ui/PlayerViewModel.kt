@@ -36,7 +36,6 @@ import kotlinx.coroutines.launch
 data class PlayerState(
     val current: Song? = null,
     val isPlaying: Boolean = false,
-    val positionMs: Long = 0,
     val durationMs: Long = 0,
     val shuffle: Boolean = false,
     val repeat: Int = Player.REPEAT_MODE_OFF,
@@ -59,6 +58,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val loading: StateFlow<Boolean> = _loading
     private val _state = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = _state
+    /** Kept apart from [state], so the half-second ticks redraw only what shows the position. */
+    private val _position = MutableStateFlow(0L)
+    val position: StateFlow<Long> = _position
 
     private var controller: MediaController? = null
     /** Kept so [onCleared] can release a controller that is still connecting. */
@@ -95,7 +97,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     refresh()
                 }
                 if (c.isPlaying) {
-                    _state.value = _state.value.copy(positionMs = c.currentPosition)
+                    _position.value = c.currentPosition
                     playhead.report(c.currentPosition)
                 }
                 delay(500)
@@ -153,6 +155,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             playhead.seeks++
         }
         playhead.report(c.currentPosition)
+        _position.value = c.currentPosition
         val ids = byId
         // The queue in the order it will actually play (the shuffle order when
         // shuffle is on), every item kept: one the library doesn't list (filtered
@@ -165,7 +168,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = PlayerState(
             current = c.currentMediaItem?.let { ids[it.mediaId] ?: it.asSong() },
             isPlaying = c.isPlaying,
-            positionMs = c.currentPosition,
             durationMs = c.duration.takeIf { it > 0 } ?: 0,
             shuffle = QueueShuffle.enabled.value,
             repeat = c.repeatMode,
@@ -229,7 +231,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun previous() = controller?.seekToPrevious()
     fun seekTo(ms: Long) {
         controller?.seekTo(ms)
-        _state.value = _state.value.copy(positionMs = ms)
+        _position.value = ms
         playhead.seeks++
         playhead.report(ms)
     }

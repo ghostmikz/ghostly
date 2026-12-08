@@ -2,8 +2,6 @@ package com.ghostmikz.ghostly.ui.lyrics
 
 import com.ghostmikz.ghostly.ui.keepScrollInList
 import com.ghostmikz.ghostly.ui.fadingEdges
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -15,11 +13,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -36,7 +29,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,7 +40,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,10 +83,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,151 +91,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ghostmikz.ghostly.lyrics.isGeniusSectionHeader
 import com.ghostmikz.ghostly.lyrics.LyricAlignment
 import com.ghostmikz.ghostly.lyrics.LyricLine
-import com.ghostmikz.ghostly.ui.icons.BitChordIcons
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
-
-/**
- * Source/status caption, with the provider chooser hung off the caption itself.
- *
- * The provider's name is the one line here that names something the reader can
- * act on — it is a choice, not a fact — so it is the line that opens the
- * chooser, underlined the way the other actions are.
- *
- * The link is absent where it has nothing to open: a line that only says the
- * lookup is still running is a fact, and one that says there are no lyrics is a
- * finding rather than a choice.
- */
-@Composable
-internal fun LyricsStatusWithChange(
-    status: String,
-    /** Present when [status] names something the reader can switch away from. */
-    onStatusClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = rememberHaptics()
-    Row(
-        modifier = modifier.additiveChrome(LocalPlayerChrome.current),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = status,
-            style = MaterialTheme.typography.titleMedium,
-            color = chromeWhite(0.55f),
-            textDecoration = if (onStatusClick != null) TextDecoration.Underline else null,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .then(
-                    if (onStatusClick != null) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            haptics.play(Haptic.Select)
-                            onStatusClick()
-                        }
-                    } else {
-                        Modifier
-                    },
-                ),
-        )
-    }
-}
-
 internal fun adjustedLyricsPosition(positionMs: Long, offsetMs: Int): Long =
     (positionMs - offsetMs.toLong()).coerceAtLeast(0L)
-
-internal fun adjustedLyricsSeekTarget(lineTimeMs: Long, offsetMs: Int): Long =
-    (lineTimeMs + offsetMs.toLong()).coerceAtLeast(0L)
-
-/**
- * The current lyric, one line, directly above the scrubber — or the line
- * saying why there isn't one.
- */
-@Composable
-internal fun CurrentLyricStrip(
-    lines: List<LyricLine>,
-    trackKey: String,
-    playhead: LyricPlayhead,
-    isPlaying: Boolean,
-    durationMs: Long,
-    lyricsUnavailable: Boolean,
-    loadingText: String,
-    onClick: () -> Unit,
-) {
-    // Compute the active lyric text so we can determine RTL direction at the
-    // strip level.  This lets us override the parent Column's forced
-    // CenterHorizontally alignment and flush RTL lines to the right edge.
-    val isSynced = remember(lines) { lines.any { it.timeMs > 0L } }
-    var stripRtl by remember { mutableStateOf(false) }
-    var activeText by remember { mutableStateOf("") }
-    if (isSynced) {
-        val clock = rememberLyricClock(trackKey, playhead, isPlaying)
-        val index by remember(lines) {
-            derivedStateOf { lines.indexOfLast { it.timeMs <= clock.longValue } }
-        }
-        val current = lines.getOrNull(index)
-        val instrumental = current == null || current.isGap
-        val firstSung = remember(lines) { lines.indexOfFirst { !it.isGap } }
-        val intro = instrumental && firstSung >= 0 && index < firstSung
-        val introLines = LYRICS_INTRO_LINES
-        val introLine = remember(trackKey) { introLines.random() }
-        activeText = when {
-            intro -> introLine
-            instrumental -> "Instrumental"
-            else -> current.text
-        }
-        stripRtl = isRtl(activeText)
-    }
-
-    val align: Alignment = if (stripRtl) Alignment.CenterStart else Alignment.CenterStart
-
-    CompositionLocalProvider(LocalLayoutDirection provides if (stripRtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                // The slider's touch target reaches ~13dp above the drawn bar, so
-                // the strip reads as further off it than it is. Nudged down into
-                // that dead space, the same way the timestamps below are pulled
-                // back up into it.
-                .offset(y = 6.dp),
-        ) {
-            if (lines.isNotEmpty()) {
-                CurrentLyricLine(
-                    lines = lines,
-                    trackKey = trackKey,
-                    playhead = playhead,
-                    isPlaying = isPlaying,
-                    durationMs = durationMs,
-                    onClick = onClick,
-                    modifier = Modifier
-                        .align(align),
-                )
-            } else if (lyricsUnavailable) {
-                LyricsUnavailableLine(
-                    trackKey = trackKey,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(align),
-                )
-            } else {
-                LyricsLoadingLine(
-                    text = loadingText,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(align),
-                )
-            }
-        }
-    }
-}
-
 
 /**
  * Stands in for the lyrics while the lookup is still out.
@@ -1374,263 +1225,3 @@ internal fun LyricLine.withoutBracketPunctuation(): LyricLine = copy(
 
 internal fun String.stripParens(): String = replace("(", "").replace(")", "").trim()
 
-/** The strip's fixed line box — about what Latin type at 16sp makes of itself. */
-internal val STRIP_LINE_HEIGHT = 20.sp
-
-/** How much of a line's own length it spends fading out at the end, clamped to this range. */
-internal const val LYRIC_FADE_FRACTION = 0.28f
-internal const val LYRIC_FADE_MIN_MS = 160f
-internal const val LYRIC_FADE_MAX_MS = 700f
-
-/**
- * The single lyric line above the scrubber.
- *
- * The line fades out as it nears its end, and the next one slides up in its
- * place — [AnimatedContent] carries the slide, respecting
- * [PlayerSettings.reduceAnimation].
- */
-@Composable
-internal fun CurrentLyricLine(
-    lines: List<LyricLine>,
-    trackKey: Any,
-    playhead: LyricPlayhead,
-    isPlaying: Boolean,
-    durationMs: Long,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val isSynced = remember(lines) { lines.any { it.timeMs > 0L } }
-    // One line box whatever the script: left to the font, a Devanagari or
-    // Gurmukhi line is taller than a Latin one and the credits and artwork
-    // above this strip shift up and down as lines change language.
-    val stripStyle = MaterialTheme.typography.titleMedium.copy(
-        lineHeight = STRIP_LINE_HEIGHT,
-        lineHeightStyle = LineHeightStyle(
-            alignment = LineHeightStyle.Alignment.Center,
-            trim = LineHeightStyle.Trim.None,
-        ),
-    )
-    if (!isSynced) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onClick)
-                .padding(vertical = 4.dp),
-        ) {
-            Icon(
-                imageVector = BitChordIcons.Instrumental,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "Lyrics",
-                style = stripStyle,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Spacer(Modifier.width(6.dp))
-            Icon(
-                imageVector = BitChordIcons.ChevronRight,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.5f),
-                modifier = Modifier.size(14.dp),
-            )
-        }
-        return
-    }
-
-    val clock = rememberLyricClock(trackKey, playhead, isPlaying)
-
-    val index by remember(lines) {
-        derivedStateOf { lines.indexOfLast { it.timeMs <= clock.longValue } }
-    }
-    val current = lines.getOrNull(index)
-    // Before the first line, and through instrumental breaks, show the note.
-    val instrumental = current == null || current.isGap
-    // Everything ahead of the first sung line is the intro — LRC files open on a
-    // bare [00:00.00] gap, so that stretch is gap lines rather than nothing.
-    val firstSung = remember(lines) { lines.indexOfFirst { !it.isGap } }
-    val intro = instrumental && firstSung >= 0 && index < firstSung
-    // The intro gets one of the slang lines; mid-song breaks stay plain.
-    val introLines = LYRICS_INTRO_LINES
-    // `stringArrayResource` may return a new array on every recomposition.
-    // Keying this selection to that array made the intro copy change whenever
-    // the playback clock recomposed the strip. Pick it once for this track.
-    val introLine = remember(trackKey) { introLines.random() }
-    // The strip is one line and switches the moment the next one is due, so
-    // the answering vocal — where there is one — has nowhere to go: showing
-    // it would mean either cutting it short when the next line arrives or
-    // holding the strip back and leaving a gap before the next line's own
-    // words appear. [LyricsPanel] has the room to draw it properly; here it
-    // is simply left off, same as before this line had a bracket in it.
-    val text = when {
-        intro -> introLine
-        instrumental -> "Instrumental"
-        else -> current.text
-    }
-
-    val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
-
-    // Content-based RTL: drive the row's layout direction from the active lyric's
-    // own text direction so alignment and sweep geometry match what Compose would
-    // produce for that paragraph.  LTR rows keep the chevron on the right; RTL
-    // rows put it on the left (mirrored) and right-align the text.
-    val stripRtl = isRtl(text)
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (stripRtl) Arrangement.End else Arrangement.Start,
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
-    ) {
-        if (instrumental) {
-            Icon(
-                imageVector = BitChordIcons.Instrumental,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-        }
-        AnimatedContent(
-            targetState = Triple(index, current, text),
-            transitionSpec = {
-                val duration = if (reduceAnimation) 0 else 340
-                if (reduceAnimation) {
-                    (fadeIn(snap()) togetherWith fadeOut(snap())).using(
-                        SizeTransform(clip = false, sizeAnimationSpec = { _, _ -> snap() })
-                    )
-                } else {
-                    // The arriving line is not faded in: each line's own dynamic
-                    // fade (see the content below) has already taken the old line
-                    // out, so the new one slides straight up at full strength.
-                    slideInVertically(animationSpec = tween(duration, easing = FastOutSlowInEasing)) { height -> (height * 0.35f).toInt() }
-                        .togetherWith(
-                            fadeOut(animationSpec = tween(duration, easing = FastOutSlowInEasing)) +
-                                slideOutVertically(animationSpec = tween(duration, easing = FastOutSlowInEasing)) { height -> -(height * 0.35f).toInt() }
-                        ).using(
-                            SizeTransform(clip = false, sizeAnimationSpec = { _, _ -> tween(duration, easing = FastOutSlowInEasing) })
-                        )
-                }
-            },
-            label = "currentLyricTransition",
-            modifier = Modifier.weight(1f, fill = false),
-        ) { (itemIndex, lineItem, lineText) ->
-            val itemInstrumental = lineItem == null || lineItem.isGap
-            val swept = lineItem?.takeIf { !itemInstrumental && it.isWordSynced }
-            // Each line carries its own fade, read against its own end: the line
-            // leaving the strip is already faded out and stays that way while it
-            // slides off, and the one arriving is at full strength from its
-            // first frame. A single fade on the row would hand the old line the
-            // new line's alpha the instant the index changed.
-            val fading = Modifier.graphicsLayer {
-                if (itemInstrumental) return@graphicsLayer
-                val start = lines.getOrNull(itemIndex)?.timeMs ?: 0L
-                val end = lines.getOrNull(itemIndex + 1)?.timeMs
-                    ?: durationMs.takeIf { it > start }
-                    ?: (start + 4_000L)
-                val fade = ((end - start) * LYRIC_FADE_FRACTION)
-                    .coerceIn(LYRIC_FADE_MIN_MS, LYRIC_FADE_MAX_MS)
-                val remaining = (end - clock.longValue).toFloat()
-                alpha = 0.78f * (remaining / fade).coerceIn(0f, 1f)
-            }
-            if (swept != null) {
-                SweptLyricLine(
-                    line = swept,
-                    clock = clock,
-                    style = voiceStyle(stripStyle, text, alignEnd = false, laneLocked = false),
-                    dimAlpha = UNSUNG_ALPHA_STRIP,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    rise = false,
-                    modifier = fading,
-                )
-            } else {
-                Text(
-                    modifier = fading,
-                    text = lineText,
-                    style = voiceStyle(
-                        stripStyle.copy(
-                            color = if (itemInstrumental) Color.White.copy(alpha = 0.5f) else Color.White
-                        ),
-                        lineText,
-                        alignEnd = false,
-                        laneLocked = false,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        if (!stripRtl) {
-            Spacer(Modifier.width(6.dp))
-            // Disclosure hint: this strip opens the full lyrics screen.
-            Icon(
-                imageVector = BitChordIcons.ChevronRight,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.5f),
-                modifier = Modifier.size(14.dp),
-            )
-        } else {
-            Spacer(Modifier.width(6.dp))
-            Icon(
-                imageVector = BitChordIcons.ChevronRight,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.5f),
-                modifier = Modifier
-                    .size(14.dp)
-                    .graphicsLayer { scaleX = -1f },
-            )
-        }
-    }
-}
-
-/**
- * Stands in for [CurrentLyricLine] once a lookup has come back empty — shown
- * for a few seconds so it registers, then left to fade rather than snapping
- * out or lingering for the rest of the track.
- */
-@Composable
-internal fun LyricsUnavailableLine(trackKey: Any, modifier: Modifier = Modifier) {
-    var visible by remember(trackKey) { mutableStateOf(true) }
-    LaunchedEffect(trackKey) {
-        delay(LYRICS_UNAVAILABLE_HOLD_MS)
-        visible = false
-    }
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 0.55f else 0f,
-        animationSpec = tween(durationMillis = LYRICS_UNAVAILABLE_FADE_MS),
-        label = "lyricsUnavailableAlpha",
-    )
-    Text(
-        text = "Lyrics not available",
-        style = MaterialTheme.typography.titleMedium,
-        color = Color.White,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier
-            .padding(vertical = 4.dp)
-            .graphicsLayer { this.alpha = alpha },
-    )
-}
-
-/** Stands in for [CurrentLyricLine] while a lookup is still in flight. */
-@Composable
-internal fun LyricsLoadingLine(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        color = Color.White.copy(alpha = 0.55f),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.padding(vertical = 4.dp),
-    )
-}

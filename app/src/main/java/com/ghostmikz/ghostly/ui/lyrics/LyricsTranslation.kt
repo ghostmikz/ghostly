@@ -1,23 +1,7 @@
 package com.ghostmikz.ghostly.ui.lyrics
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,17 +9,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -53,153 +33,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-
-/**
- * The translate control, sized and lit like every other disc in the player —
- * see [CircleGlyph]. Its own composable rather than a [CircleGlyph] call
- * because it has a fourth state the others do not: a request in flight, which
- * takes the icon's place rather than sitting beside it.
- */
-@Composable
-internal fun TranslationToggleButton(
-    state: LyricsTranslationUiState,
-    showingTranslation: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val active = showingTranslation || state is LyricsTranslationUiState.Loading
-    val chrome = LocalPlayerChrome.current
-    val tint = when {
-        !enabled || state is LyricsTranslationUiState.SameLanguage -> chromeWhite(0.42f)
-        active -> Color.White.copy(alpha = if (chrome) CHROME_FULL_ALPHA else 1f)
-        else -> chromeWhite(0.78f)
-    }
-    val discAlpha by animateFloatAsState(
-        targetValue = if (active) 0.34f else 0.18f,
-        label = "translateDisc",
-    )
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .additiveChrome(chrome)
-            .background(Color.White.copy(alpha = discAlpha))
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (state is LyricsTranslationUiState.Loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                color = tint,
-                strokeWidth = 1.7.dp,
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Rounded.Translate,
-                contentDescription = if (showingTranslation) "Show original lyrics" else "Translate lyrics",
-                tint = tint,
-                modifier = Modifier.size(19.dp),
-            )
-        }
-    }
-}
-
-/** The left-hand companion to [TranslationToggleButton], producing Latin script. */
-@Composable
-internal fun RomanizationToggleButton(
-    state: LyricsTranslationUiState,
-    showingRomanization: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val active = showingRomanization || state is LyricsTranslationUiState.Loading
-    val chrome = LocalPlayerChrome.current
-    val tint = when {
-        !enabled || state is LyricsTranslationUiState.SameLanguage -> chromeWhite(0.42f)
-        active -> Color.White.copy(alpha = if (chrome) CHROME_FULL_ALPHA else 1f)
-        else -> chromeWhite(0.78f)
-    }
-    val discAlpha by animateFloatAsState(
-        targetValue = if (active) 0.34f else 0.18f,
-        label = "romanizeDisc",
-    )
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .additiveChrome(chrome)
-            .background(Color.White.copy(alpha = discAlpha))
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (state is LyricsTranslationUiState.Loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                color = tint,
-                strokeWidth = 1.7.dp,
-            )
-        } else {
-            Icon(
-                imageVector = Icons.Rounded.Language,
-                contentDescription = if (showingRomanization) "Show original lyrics" else "Romanize lyrics",
-                tint = tint,
-                modifier = Modifier.size(19.dp),
-            )
-        }
-    }
-}
-
-/**
- * A short text-material transition: the list and its playback clock stay in
- * place while a field of tiny glyph-like particles resolves into the new text.
- * Only the dedicated Canvas drawing moves, so changing language never causes a
- * second scroll, a blank frame, or a new lyrics timeline. The app's Reduce
- * animation preference collapses the whole response to an immediate swap.
- */
-@Composable
-internal fun LyricsTranslationMotion(
-    trigger: Int,
-    reduceMotion: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable (State<Float>?) -> Unit,
-) {
-    val progress = remember { Animatable(1f) }
-    val foreground = rememberIsForeground()
-    // Reopening the panel or returning from the background must not replay a
-    // previous toggle. A new toggle cancels the previous effect automatically.
-    var consumedTrigger by remember { mutableIntStateOf(trigger) }
-    LaunchedEffect(trigger, reduceMotion, foreground) {
-        val changed = trigger != consumedTrigger
-        consumedTrigger = trigger
-        if (!changed || trigger <= 0 || reduceMotion || !foreground) {
-            progress.snapTo(1f)
-        } else {
-            progress.snapTo(0f)
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = TRANSLATION_MOTION_MS, easing = LinearEasing),
-            )
-        }
-    }
-
-    Box(modifier = modifier) {
-        // Keep the lyrics subtree completely outside the animation clock. In
-        // particular, do not read progress in composition or apply a clipping
-        // layer here: the panel's active line deliberately scales beyond its
-        // measured bounds and its glow uses unbounded blur.
-        content(progress.asState().takeIf { !reduceMotion && foreground && trigger > 0 })
-    }
-}
 
 /** Glyph positions are cached at layout time; the shared clock is draw-only. */
 internal fun Modifier.lyricParticles(

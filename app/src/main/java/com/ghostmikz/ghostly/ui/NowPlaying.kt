@@ -24,7 +24,6 @@ import androidx.compose.ui.semantics.semantics
 import android.content.Context
 import android.media.AudioManager
 import android.os.Build
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -38,12 +37,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -59,7 +54,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
@@ -118,6 +112,9 @@ fun NowPlayingScreen(
     travelPx: () -> Float = { 1f },
 ) {
     val song = state.current
+    // Read only through derivedStateOf, so the position's ticks don't redraw the player.
+    val position = vm.position.collectAsState()
+    val pastRestartPoint by remember { derivedStateOf { position.value > RESTART_POINT_MS } }
     var coverCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     // Everything but the cover fades with how open the player is; the cover flies instead.
     val fadeRest = Modifier.graphicsLayer { alpha = if (miniArt() != null) openFraction() else 1f }
@@ -362,7 +359,7 @@ fun NowPlayingScreen(
                 // BitChord: Previous restarts the track past its first 3 seconds, so it
                 // only fades out at the very start of a queue's first track.
                 Transport(R.drawable.ic_player_previous, "Previous", if (compact) 44.dp else 54.dp,
-                    enabled = state.hasPrevious || state.positionMs > RESTART_POINT_MS) { vm.previous() }
+                    enabled = state.hasPrevious || pastRestartPoint) { vm.previous() }
                 Transport(if (state.isPlaying) R.drawable.ic_player_pause else R.drawable.ic_player_play, "Play or pause", if (compact) 58.dp else 72.dp) { vm.togglePlay() }
                 Transport(R.drawable.ic_player_next, "Next", if (compact) 44.dp else 54.dp, enabled = state.hasNext) { vm.next() }
             }
@@ -407,7 +404,7 @@ fun NowPlayingScreen(
                         }
                         credits()
                         Spacer(Modifier.height(if (compact) 6.dp else 14.dp))
-                        SeekBar(state, vm, if (nerdStats) song else null)
+                        SeekBar(state, position, vm, if (nerdStats) song else null)
                         transportRow(compact)
                         if (!hideVolume) VolumeBar()
                     }
@@ -450,7 +447,7 @@ fun NowPlayingScreen(
                 }
                 LyricsPane(lyrics, song?.id, vm, state.isPlaying, fadeRest.weight(1f).fillMaxWidth().padding(horizontal = 28.dp))
                 Column(fadeRest.padding(horizontal = 28.dp)) {
-                    SeekBar(state, vm, if (nerdStats) song else null)
+                    SeekBar(state, position, vm, if (nerdStats) song else null)
                     transportRow(true)
                     bottomRow()
                 }
@@ -475,7 +472,7 @@ fun NowPlayingScreen(
                         if (hintNext) Icons.Rounded.FastForward else Icons.Rounded.FastRewind, null, tint = Color.White,
                         modifier = Modifier.align(Alignment.BottomCenter).offset(y = 18.dp).size(16.dp)
                             .graphicsLayer {
-                                val enabled = if (hintNext) state.hasNext else (state.hasPrevious || state.positionMs > RESTART_POINT_MS)
+                                val enabled = if (hintNext) state.hasNext else (state.hasPrevious || pastRestartPoint)
                                 alpha = (kotlin.math.abs(swipeSettle.value) / swipeThreshold).coerceIn(0f, 1f) * (if (enabled) 0.85f else 0.3f)
                             },
                     )
@@ -486,7 +483,7 @@ fun NowPlayingScreen(
             Column(fadeRest.padding(horizontal = 28.dp)) {
                 credits()
                 Spacer(Modifier.height(18.dp))
-                SeekBar(state, vm, if (nerdStats) song else null)
+                SeekBar(state, position, vm, if (nerdStats) song else null)
                 transportRow(false)
                 if (!hideVolume) VolumeBar()
                 bottomRow()
@@ -626,10 +623,10 @@ private fun ThinBar(value: Float, onChange: (Float) -> Unit, onDone: () -> Unit,
 }
 
 @Composable
-private fun SeekBar(state: PlayerState, vm: PlayerViewModel, statsFor: com.ghostmikz.ghostly.data.Song?) {
+private fun SeekBar(state: PlayerState, position: State<Long>, vm: PlayerViewModel, statsFor: com.ghostmikz.ghostly.data.Song?) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     val duration = state.durationMs.coerceAtLeast(1)
-    val value = dragging ?: (state.positionMs.toFloat() / duration)
+    val value = dragging ?: (position.value.toFloat() / duration)
     ThinBar(value, { dragging = it }, { dragging?.let { vm.seekTo((it * duration).toLong()) }; dragging = null })
     Row(Modifier.fillMaxWidth()) {
         val pos = (value * duration).toLong()
@@ -718,7 +715,9 @@ private fun rememberStats(song: com.ghostmikz.ghostly.data.Song): String {
                 try {
                     r.setDataSource(context, song.uri)
                     val mime = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE).orEmpty()
-                    val kbps = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()?.div(1000)
+                    val tagged = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.div(1000) ?: 0L
+                    val bytes = runCatching { context.contentResolver.openAssetFileDescriptor(song.uri, "r")?.use { it.length } }.getOrNull() ?: 0L
+                    val kbps = com.ghostmikz.ghostly.data.likelyKbps(tagged, bytes, song.durationMs).takeIf { it > 0 }
                     val hz = if (Build.VERSION.SDK_INT >= 31) {
                         r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()
                     } else null

@@ -1,5 +1,8 @@
 package com.ghostmikz.ghostly.ui
 
+import com.ghostmikz.ghostly.data.matchesQuery
+import com.ghostmikz.ghostly.data.matchesWords
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -17,7 +20,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
@@ -32,10 +34,10 @@ fun SearchScreen(library: Library, currentId: Long?, actions: LibraryActions, bo
     val q = query.trim()
     val songs = remember(library, q) {
         if (q.isEmpty()) emptyList()
-        else library.songs.filter { it.title.contains(q, true) || it.artist.contains(q, true) || it.album.contains(q, true) }
+        else library.songs.filter { it.matchesQuery(q) }
     }
-    val albums = remember(library, q) { if (q.isEmpty()) emptyList() else library.albums.filter { it.title.contains(q, true) || it.artist.contains(q, true) } }
-    val artists = remember(library, q) { if (q.isEmpty()) emptyList() else library.artists.filter { it.name.contains(q, true) } }
+    val albums = remember(library, q) { if (q.isEmpty()) emptyList() else library.albums.filter { matchesWords(q, it.title, it.artist) } }
+    val artists = remember(library, q) { if (q.isEmpty()) emptyList() else library.artists.filter { matchesWords(q, it.name) } }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPad)) {
         item {

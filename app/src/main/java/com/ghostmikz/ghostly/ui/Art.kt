@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -25,14 +24,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.palette.graphics.Palette
 import com.ghostmikz.ghostly.data.Song
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -130,21 +126,3 @@ fun AlbumArt(song: Song?, modifier: Modifier = Modifier, corner: Dp = 8.dp, px: 
         }
     }
 }
-
-data class ArtColors(val top: Color, val bottom: Color, val accent: Color)
-
-val DefaultArtColors = ArtColors(Color(0xFF3A3450), Color(0xFF121018), Color(0xFFF2B8D6))
-
-fun Bitmap.artColors(): ArtColors {
-    val p = Palette.from(this).maximumColorCount(16).generate()
-    val dominant = p.getDominantColor(0xFF3A3450.toInt())
-    val dark = p.getDarkMutedColor(p.getDarkVibrantColor(dominant))
-    val accent = p.getLightVibrantColor(p.getVibrantColor(p.getLightMutedColor(0xFFF2B8D6.toInt())))
-    return ArtColors(
-        top = Color(dominant).darken(0.55f),
-        bottom = Color(dark).darken(0.25f),
-        accent = Color(accent),
-    )
-}
-
-private fun Color.darken(f: Float) = Color(red * f, green * f, blue * f, alpha)

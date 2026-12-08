@@ -44,15 +44,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.CornerRadius
@@ -61,7 +57,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -91,16 +86,6 @@ private fun Modifier.plainClick(onClick: () -> Unit) =
     clickable(interactionSource = null, indication = null, onClick = onClick)
 
 // ---------- buttons ----------
-
-/** Dark round button used in screen headers (back, settings, ...). */
-@Composable
-fun CircleButton(icon: ImageVector, description: String, size: Dp = 48.dp, onClick: () -> Unit) {
-    Box(
-        Modifier.size(size).bounceClick(scaleDown = 0.9f, onClick = onClick).clip(CircleShape).background(GhostlyColors.Surface)
-            .border(1.dp, GhostlyColors.Card, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, description, tint = GhostlyColors.Text, modifier = Modifier.size(size * 0.5f)) }
-}
 
 /** White "Play" pill next to a dark outlined "Shuffle" pill. */
 @Composable
@@ -610,7 +595,7 @@ fun SongMenuItems(song: Song, actions: LibraryActions, onDismiss: () -> Unit) {
 }
 
 /** Is music playing right now? Lets the equalizer bars stand still while paused. */
-val LocalIsPlaying = androidx.compose.runtime.staticCompositionLocalOf { true }
+val LocalIsPlaying = androidx.compose.runtime.compositionLocalOf { true }
 
 /** Three bouncing bars that mark the current song; they freeze while paused. */
 @Composable
@@ -1009,10 +994,6 @@ fun ListSearchField(query: String, onQueryChange: (String) -> Unit, onClose: () 
         }
     }
 }
-
-/** Whether [song] answers a "search this list" query: title, artist or album. */
-fun Song.matchesQuery(query: String): Boolean = query.isBlank() ||
-    title.contains(query, ignoreCase = true) || artist.contains(query, ignoreCase = true) || album.contains(query, ignoreCase = true)
 
 // ---------- sort a page's tracks ----------
 

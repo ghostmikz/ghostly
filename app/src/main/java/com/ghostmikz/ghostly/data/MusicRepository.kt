@@ -125,11 +125,7 @@ object MusicRepository {
                         val name = c.getString(1).orEmpty()
                         val bytes = c.getLong(3)
                         val tagged = if (Build.VERSION.SDK_INT >= 30) c.getLong(4) / 1000 else 0L
-                        val dur = durations[id] ?: 0L
-                        // Size over length: a little high for a big cover, but right for a VBR
-                        // MP3, where the scanner reads one frame's rate (32 kbps for a 258 kbps file).
-                        val estimate = if (dur > 0) bytes * 8 / dur else 0L
-                        val kbps = if (tagged > 0 && tagged * 2 >= estimate) tagged else estimate
+                        val kbps = likelyKbps(tagged, bytes, durations[id] ?: 0L)
                         out[id] = FileInfo(name, formatName(c.getString(2).orEmpty(), name), bytes, kbps.toInt())
                     }
                 }
@@ -230,4 +226,14 @@ fun List<Song>.sortedForLibrary(order: LocalMusicSort): List<Song> = when (order
     LocalMusicSort.DATE_MODIFIED -> sortedWith(
         compareByDescending<Song> { it.dateModified }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
     )
+}
+
+/**
+ * A file's bitrate in kbps: the tagged one, unless size over length says it is far
+ * too low. Size over length is a little high for a file with a big cover, but right
+ * for a VBR MP3, where the scanner reads one frame's rate (32 kbps for a 258 kbps file).
+ */
+internal fun likelyKbps(taggedKbps: Long, bytes: Long, durationMs: Long): Long {
+    val estimate = if (durationMs > 0 && bytes > 0) bytes * 8 / durationMs else 0L
+    return if (taggedKbps > 0 && taggedKbps * 2 >= estimate) taggedKbps else estimate
 }

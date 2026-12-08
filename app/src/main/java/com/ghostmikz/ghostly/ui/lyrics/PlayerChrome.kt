@@ -1,8 +1,5 @@
 package com.ghostmikz.ghostly.ui.lyrics
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
@@ -10,27 +7,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSupported
 import androidx.compose.ui.graphics.layer.drawLayer
 
-/**
- * Whether the player's glyphs and secondary text are blended into the backdrop
- * rather than laid over it. Off wherever it isn't provided, and while a music
- * video fills the landscape player: the video is free to go bright under the controls.
- */
-internal val LocalPlayerChrome = compositionLocalOf { false }
-
-/**
- * How strong a control's "full" white is while the blend is on. Solid white comes
- * out of [additiveChrome] as solid white, with none of the backdrop in it.
- */
-internal const val CHROME_FULL_ALPHA = 0.73f
-
 /** How far below its plain strength blended content is drawn, so more of the backdrop comes through. */
 private const val CHROME_ALPHA_DROP = 0.15f
-
-/** White at [alpha], or that less [CHROME_ALPHA_DROP] while the blend is on. */
-@Composable
-@ReadOnlyComposable
-internal fun chromeWhite(alpha: Float): Color =
-    Color.White.copy(alpha = if (LocalPlayerChrome.current) alpha - CHROME_ALPHA_DROP else alpha)
 
 /**
  * What [vibrantChrome] content is drawn in: a neutral ink, so the hue is all the backdrop's.

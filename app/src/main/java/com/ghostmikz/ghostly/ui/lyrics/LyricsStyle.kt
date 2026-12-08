@@ -39,12 +39,6 @@ internal fun isRtl(text: String): Boolean {
     return rtlCount > ltrCount
 }
 
-/** Returns the text direction for [text]: LTR by default, RTL when detected. */
-internal fun textDirectionFor(text: String): androidx.compose.ui.text.style.TextDirection {
-    return if (isRtl(text)) androidx.compose.ui.text.style.TextDirection.Rtl
-    else androidx.compose.ui.text.style.TextDirection.Ltr
-}
-
 /** Whether [text] carries Arabic-script letters (Persian, Arabic, Urdu…). */
 internal fun usesArabicScript(text: String): Boolean = text.any { ch ->
     val code = ch.code
@@ -77,7 +71,6 @@ internal fun voiceStyle(
  * to read at a glance.
  */
 internal const val UNSUNG_ALPHA = 0.45f
-internal const val UNSUNG_ALPHA_STRIP = 0.55f
 
 /**
  * The bloom behind the line being sung, at its very strongest.
@@ -362,8 +355,6 @@ internal fun scrollLead(lines: List<LyricLine>, positionMs: Long): Long {
  */
 internal val CONTROLS_SCROLL_SLOP = 20.dp
 
-internal const val LYRICS_UNAVAILABLE_HOLD_MS = 5_000L
-internal const val LYRICS_UNAVAILABLE_FADE_MS = 900
 internal sealed interface LyricsTranslationUiState {
     data object Idle : LyricsTranslationUiState
     data object Loading : LyricsTranslationUiState
@@ -373,7 +364,6 @@ internal sealed interface LyricsTranslationUiState {
 
 internal enum class LyricsDisplayMode { Original, Romanized, Translated }
 
-internal const val TRANSLATION_MOTION_MS = 540
 internal const val PARTICLES_PER_VOICE = 18
 
 internal data class TranslationParticle(

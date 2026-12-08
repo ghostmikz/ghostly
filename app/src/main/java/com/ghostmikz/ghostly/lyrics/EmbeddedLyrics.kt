@@ -51,24 +51,6 @@ object EmbeddedLyrics {
      */
     private const val MAX_TAG_BYTES = 8 * 1024 * 1024
 
-    /**
-     * The lyrics inside [uriString], or null when it has none worth showing.
-     *
-     * Touches the filesystem, so it runs on [Dispatchers.IO] regardless of
-     * where it is called from.
-     */
-    suspend fun forUri(context: Context, uriString: String): List<LyricLine>? =
-        withContext(Dispatchers.IO) {
-            val raw = runCatching { read(context, Uri.parse(uriString)) }
-                .onFailure { Log.d(TAG, "no embedded lyrics in $uriString: ${it.message}") }
-                .getOrNull()
-                ?: return@withContext null
-            // The same last pass the network sources get, so a downloaded track
-            // and a streamed one draw their backing vocals the same way.
-            LrcParser.parseLrc(raw).takeIf { lines -> lines.any { it.text.isNotBlank() } }
-                ?.withBackgroundVocals()
-        }
-
     /** The raw LRC text for the file, preferring this app's word-timed field. */
     internal fun read(context: Context, uri: Uri): String? {
         val head = open(context, uri)?.use { it.readAtMost(MAX_TAG_BYTES) } ?: return null
