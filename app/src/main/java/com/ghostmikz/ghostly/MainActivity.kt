@@ -303,6 +303,9 @@ private fun Main(vm: PlayerViewModel) {
     val scope = rememberCoroutineScope()
 
     val back: () -> Unit = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    // Opening the page already on top would put two pages with the same saved-state key
+    // on screen during the fade, which crashes; it stays where it is instead.
+    val push: (Screen) -> Unit = { if (stack.lastOrNull() != it) stack += it }
     // BitChord's "Add to playlist" sheet, for a song or (NEW_PLAYLIST) to make a playlist.
     // The picker's song is kept by id across recreation, and found again in the library.
     var pickerForId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -311,14 +314,14 @@ private fun Main(vm: PlayerViewModel) {
         LibraryActions(
             play = { songs, i, shuffle, from -> vm.play(songs, i, shuffle, from) },
             playNext = { vm.playNext(it) },
-            openAlbum = { stack += Screen.AlbumScreen(it) },
-            openArtist = { stack += Screen.ArtistScreen(it) },
-            openFolder = { stack += Screen.FolderScreen(it) },
-            openFavorites = { stack += Screen.PlaylistScreen(com.ghostmikz.ghostly.data.Playlists.LIKED_ID) },
-            openRecent = { stack += Screen.Recent },
-            openSettings = { stack += Screen.Settings },
+            openAlbum = { push(Screen.AlbumScreen(it)) },
+            openArtist = { push(Screen.ArtistScreen(it)) },
+            openFolder = { push(Screen.FolderScreen(it)) },
+            openFavorites = { push(Screen.PlaylistScreen(com.ghostmikz.ghostly.data.Playlists.LIKED_ID)) },
+            openRecent = { push(Screen.Recent) },
+            openSettings = { push(Screen.Settings) },
             back = back,
-            openPlaylist = { stack += Screen.PlaylistScreen(it) },
+            openPlaylist = { push(Screen.PlaylistScreen(it)) },
             addToPlaylist = { pickerForId = (it ?: NEW_PLAYLIST).id; pickerOpen = true },
         )
     }
@@ -472,7 +475,7 @@ private fun Main(vm: PlayerViewModel) {
                             loading = replay.loading,
                             holder = replayHolderName,
                             memberSince = replay.memberSince,
-                            onOpenReplay = { stack += Screen.Replay(it) },
+                            onOpenReplay = { push(Screen.Replay(it)) },
                         )
                     }
                     else -> SearchScreen(library, currentId, actions, bottomPad)
@@ -508,8 +511,8 @@ private fun Main(vm: PlayerViewModel) {
                         val start = replay.summary?.songs?.getOrNull(i)?.song?.id
                         actions.play(chart, chart.indexOfFirst { it.id == start }.coerceAtLeast(0), false, "Replay")
                     },
-                    onOpenArtist = { name -> if (library.artists.any { it.name == name }) stack += Screen.ArtistScreen(name) },
-                    onOpenAlbum = { id -> id?.toLongOrNull()?.takeIf { a -> library.albums.any { it.id == a } }?.let { stack += Screen.AlbumScreen(it) } },
+                    onOpenArtist = { name -> if (library.artists.any { it.name == name }) push(Screen.ArtistScreen(name)) },
+                    onOpenAlbum = { id -> id?.toLongOrNull()?.takeIf { a -> library.albums.any { it.id == a } }?.let { push(Screen.AlbumScreen(it)) } },
                     onShare = { replayShare = null; showReplayShare = true },
                     // Its heading makes its own room for the status bar (TopBarSpace).
                     contentPadding = PaddingValues(top = 68.dp, bottom = bottomPad),
@@ -550,7 +553,7 @@ private fun Main(vm: PlayerViewModel) {
                     Spacer(Modifier.width(10.dp))
                 }
             }
-            if (stack.lastOrNull() != Screen.Settings) TopCircle(Icons.Rounded.Settings, "Settings") { stack += Screen.Settings }
+            if (stack.lastOrNull() != Screen.Settings) TopCircle(Icons.Rounded.Settings, "Settings") { push(Screen.Settings) }
         }
 
         // Fade the content out under the floating bars (BitChord's BottomFadeScrim).
