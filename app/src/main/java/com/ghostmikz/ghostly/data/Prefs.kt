@@ -213,6 +213,8 @@ object Prefs {
     val hideStatusBar = BoolPref("hide_status_bar", false)
     val queueHistory = BoolPref("queue_history", true)
     val hideSongStatus = BoolPref("hide_song_status", false)
+    /** The full player's visualizer behind its bottom buttons (Settings > Appearance). */
+    val visualizer = EnumPref("visualizer", VisualizerStyle.BARS, VisualizerStyle.entries)
     val nerdStats = BoolPref("nerd_stats", false)
 
     private val all = listOf(
@@ -220,7 +222,7 @@ object Prefs {
         liquidGlass, glassPerformance, filterNonMusic, swipePlayNext, stopOnClose, hideVolume, hideStatusBar, queueHistory, hideSongStatus, nerdStats,
         preferUsbDac, usbAllowFixedVolume, convertForLimitedDac,
     )
-    private val choices = listOf(outputPcmMode, bitPerfectMode)
+    private val choices = listOf(outputPcmMode, bitPerfectMode, visualizer)
 
     private val numbers = listOf(scrobbleMinDuration, scrobbleDelaySeconds, crossfadeSeconds)
     private val floats = listOf(scrobbleDelayPercent)
@@ -334,7 +336,7 @@ object Prefs {
     fun exportJson(): JSONObject {
         val o = JSONObject()
         sp.all.forEach { (k, v) ->
-            if ((v is Boolean || v is Int || v is Float || k == "theme" || k == "local_music_sort" || k == "output_pcm_mode") &&
+            if ((v is Boolean || v is Int || v is Float || k == "theme" || k == "local_music_sort" || k == "output_pcm_mode" || k == "visualizer") &&
                 !k.startsWith("lastfm_user") && !k.startsWith("lastfm_session") && k !in NOT_BACKED_UP
             ) o.put(k, v)
         }
@@ -347,7 +349,7 @@ object Prefs {
                 when {
                     k.startsWith("lastfm_user") || k.startsWith("lastfm_session") || k in NOT_BACKED_UP -> Unit
                     k == "theme" -> putString(k, o.optString(k, "system"))
-                    k == "local_music_sort" || k == "output_pcm_mode" -> putString(k, o.optString(k))
+                    k == "local_music_sort" || k == "output_pcm_mode" || k == "visualizer" -> putString(k, o.optString(k))
                     k == "scrobble_delay_percent" -> putFloat(k, o.optDouble(k, 0.5).toFloat())
                     o.opt(k) is Int -> putInt(k, o.optInt(k))
                     else -> putBoolean(k, o.optBoolean(k))
@@ -357,3 +359,6 @@ object Prefs {
         reload()
     }
 }
+
+/** How the full player shows the music behind its bottom buttons. */
+enum class VisualizerStyle(val label: String) { OFF("Off"), BARS("Bars"), WAVE("Wave"), GLOW("Glow") }

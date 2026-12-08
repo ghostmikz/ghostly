@@ -1,6 +1,7 @@
 package com.ghostmikz.ghostly.ui
 
 import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -178,7 +179,7 @@ private fun MainPage(songCount: Int, open: (Page) -> Unit) {
     val entries = listOf(
         Entry(Icons.Outlined.Person, "Account & integrations", "last.fm lastfm scrobble scrobbling now playing sign in account", Page.Account),
         Entry(Icons.Outlined.PlayCircle, "Playback", "skip silence equalizer eq bass audio crossfade output precision pcm bit depth float 16-bit 32-bit sample rate usb dac bit-perfect bitperfect exclusive hi-res volume convert", Page.Playback),
-        Entry(Icons.Outlined.Brush, "Appearance", "liquid glass glass performance theme dark mode light mode system reduce animation blur blend colors full-screen cover art album", Page.Appearance),
+        Entry(Icons.Outlined.Brush, "Appearance", "liquid glass glass performance theme visualizer spectrum bars wave glow dark mode light mode system reduce animation blur blend colors full-screen cover art album", Page.Appearance),
         Entry(Icons.Outlined.LibraryMusic, "Local Music", "rescan scan library songs folders filter non-music recordings wav lyrics lrc duplicates copies hidden hide", Page.Local),
         Entry(Icons.Outlined.Storage, "Storage", "clear image cache artwork space", Page.Storage),
         Entry(Icons.Outlined.Inventory2, "Your data", "clear history liked favorites export import backup json", Page.Data),
@@ -347,8 +348,24 @@ private fun AppearancePage() {
         )
     }
     Spacer(Modifier.height(20.dp))
+    val visualizer by Prefs.visualizer.state.collectAsState()
     Card {
-        PrefRow(Icons.Outlined.Animation, "Reduce animation", "Keeps the cover still when paused and opens the player instantly", Prefs.reduceAnimation)
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.GraphicEq, null, tint = GhostlyColors.Text, modifier = Modifier.size(26.dp))
+            Column(Modifier.padding(start = 18.dp)) {
+                Text("Visualizer", color = GhostlyColors.Text, fontSize = 18.sp)
+                Text("Moves with the music behind the player's bottom buttons", color = GhostlyColors.TextSecondary, fontSize = 14.sp)
+            }
+        }
+        SegmentedTabs(
+            com.ghostmikz.ghostly.data.VisualizerStyle.entries.map { it.label },
+            visualizer.ordinal, { Prefs.visualizer.set(com.ghostmikz.ghostly.data.VisualizerStyle.entries[it]) },
+            Modifier.padding(bottom = 16.dp), container = GhostlyColors.CardHigh,
+        )
+    }
+    Spacer(Modifier.height(20.dp))
+    Card {
+        PrefRow(Icons.Outlined.Animation, "Reduce animation", "Keeps the cover still when paused, opens the player instantly and hides the visualizer", Prefs.reduceAnimation)
         PrefRow(Icons.Outlined.BlurOn, "Reduce dynamic blur", "Swaps frosted glass for solid fills across the app", Prefs.reduceBlur)
         PrefRow(Icons.Outlined.Gradient, "Disable blend effects", "Plain dark player instead of tinting it with the artwork", Prefs.noBlend)
         val liquidOn by Prefs.liquidGlass.state.collectAsState()

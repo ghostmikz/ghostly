@@ -74,7 +74,6 @@ import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -129,6 +128,9 @@ fun NowPlayingScreen(
     val hideStatus by Prefs.hideStatusBar.state.collectAsState()
     val hideSongStatus by Prefs.hideSongStatus.state.collectAsState()
     val nerdStats by Prefs.nerdStats.state.collectAsState()
+    val visualizer by Prefs.visualizer.state.collectAsState()
+    /** Where the bottom buttons sit in the player, for the visualizer behind them. */
+    var bottomRowBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     // BitChord's backdrop: the cover's own colours as a still mesh hung from the cover's bottom edge.
     val mesh = rememberArtworkMesh(song?.albumId, art)
     var seamPx by remember { mutableFloatStateOf(0f) }
@@ -206,6 +208,25 @@ fun NowPlayingScreen(
     ) {
         // "Disable blend effects" leaves the plain dark player.
         if (!noBlend) Box(fadeRest) { ArtworkMeshBackdrop(mesh, seam = { with(density) { seamPx.toDp() } }) }
+
+        // The visualizer behind the bottom buttons: edge to edge and down to the bottom
+        // of the screen in portrait, just around the buttons in the landscape column.
+        if (!reduceAnim) bottomRowBounds?.let { row ->
+            AudioVisualizer(
+                visualizer, state.isPlaying, blend = !noBlend,
+                modifier = fadeRest.layout { measurable, constraints ->
+                    val rise = 36.dp.roundToPx()
+                    val left = if (sideways) (row.left - 16.dp.toPx()).roundToInt() else 0
+                    val right = if (sideways) (row.right + 16.dp.toPx()).roundToInt() else constraints.maxWidth
+                    val top = (row.top - rise).roundToInt().coerceAtLeast(0)
+                    val bottom = if (sideways) (row.bottom + 8.dp.toPx()).roundToInt() else constraints.maxHeight
+                    val placeable = measurable.measure(
+                        Constraints.fixed((right - left).coerceAtLeast(1), (bottom - top).coerceAtLeast(1)),
+                    )
+                    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(left, top) }
+                },
+            )
+        }
 
         // ---- the pieces, shared by the portrait and landscape players ----
             // The banner has no corners; the card keeps its rounded sleeve.
@@ -368,7 +389,8 @@ fun NowPlayingScreen(
         val bottomRow: @Composable () -> Unit = {
             // bottom row: lyrics, shuffle, repeat, queue
             Row(
-                Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 12.dp),
+                Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 12.dp)
+                    .onGloballyPositioned { c -> playerCoords?.takeIf { it.isAttached }?.let { bottomRowBounds = it.localBoundingBoxOf(c) } },
                 horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically,
             ) {
                 BottomIcon(BitChordIcons.Lyrics, "Lyrics", lyricsOpen) { lyricsOpen = !lyricsOpen; if (lyricsOpen && sideways) showQueue = false }

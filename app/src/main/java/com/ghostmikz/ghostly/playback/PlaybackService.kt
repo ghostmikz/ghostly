@@ -380,7 +380,8 @@ class PlaybackService : MediaLibraryService() {
                     ),
                 )
                 .build()
-            return BitPerfectRoutingSink(normal, BitPerfectAudioSink(BitPerfectOutput.forContext(context)))
+            // The visualizer's tap sits outside the routing, so it sees the music on every output path.
+            return SpectrumTapSink(BitPerfectRoutingSink(normal, BitPerfectAudioSink(BitPerfectOutput.forContext(context))))
         }
     }
 
