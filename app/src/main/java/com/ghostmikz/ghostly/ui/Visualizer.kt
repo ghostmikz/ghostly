@@ -10,6 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -38,10 +40,11 @@ private const val RELEASE = 7f
 /**
  * The music behind the player's bottom buttons, in [style]. Runs a frame loop
  * only while music plays (and the bars settle after a pause), and only while
- * the app is on screen. [blend] lets the artwork's colours light it up.
+ * the app is on screen. [blend] lets the artwork's colours light it up, and
+ * [blur] (dp) softens it; blur needs Android 12, older phones draw it sharp.
  */
 @Composable
-fun AudioVisualizer(style: VisualizerStyle, isPlaying: Boolean, blend: Boolean, modifier: Modifier = Modifier) {
+fun AudioVisualizer(style: VisualizerStyle, isPlaying: Boolean, blend: Boolean, blur: Int = 0, modifier: Modifier = Modifier) {
     if (style == VisualizerStyle.OFF) return
     val foreground = rememberIsForeground()
     val analyzer = remember { SpectrumAnalyzer(bands = BANDS) }
@@ -80,7 +83,8 @@ fun AudioVisualizer(style: VisualizerStyle, isPlaying: Boolean, blend: Boolean, 
         }
     }
 
-    Canvas(modifier.additiveChrome(blend)) {
+    val soft = if (blur > 0) Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded) else Modifier
+    Canvas(modifier.additiveChrome(blend).then(soft)) {
         frame
         when (style) {
             VisualizerStyle.BARS -> drawBars(shown)

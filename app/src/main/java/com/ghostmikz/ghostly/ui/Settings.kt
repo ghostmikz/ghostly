@@ -362,6 +362,14 @@ private fun AppearancePage() {
             visualizer.ordinal, { Prefs.visualizer.set(com.ghostmikz.ghostly.data.VisualizerStyle.entries[it]) },
             Modifier.padding(bottom = 16.dp), container = GhostlyColors.CardHigh,
         )
+        if (visualizer != com.ghostmikz.ghostly.data.VisualizerStyle.OFF) {
+            val blur by Prefs.visualizerBlur.state.collectAsState()
+            SliderRow(
+                Icons.Outlined.BlurOn, "Blur", "Softens the visualizer", if (blur == 0) "Off" else "$blur",
+                blur.toFloat(), { Prefs.visualizerBlur.set(it.roundToInt()) },
+                valueRange = 0f..24f, steps = 23, last = true,
+            )
+        }
     }
     Spacer(Modifier.height(20.dp))
     Card {

@@ -129,6 +129,7 @@ fun NowPlayingScreen(
     val hideSongStatus by Prefs.hideSongStatus.state.collectAsState()
     val nerdStats by Prefs.nerdStats.state.collectAsState()
     val visualizer by Prefs.visualizer.state.collectAsState()
+    val visualizerBlur by Prefs.visualizerBlur.state.collectAsState()
     /** Where the bottom buttons sit in the player, for the visualizer behind them. */
     var bottomRowBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     // BitChord's backdrop: the cover's own colours as a still mesh hung from the cover's bottom edge.
@@ -213,7 +214,7 @@ fun NowPlayingScreen(
         // of the screen in portrait, just around the buttons in the landscape column.
         if (!reduceAnim) bottomRowBounds?.let { row ->
             AudioVisualizer(
-                visualizer, state.isPlaying, blend = !noBlend,
+                visualizer, state.isPlaying, blend = !noBlend, blur = visualizerBlur,
                 modifier = fadeRest.layout { measurable, constraints ->
                     val rise = 36.dp.roundToPx()
                     val left = if (sideways) (row.left - 16.dp.toPx()).roundToInt() else 0

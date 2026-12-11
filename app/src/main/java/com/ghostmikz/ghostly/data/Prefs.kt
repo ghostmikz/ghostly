@@ -215,6 +215,8 @@ object Prefs {
     val hideSongStatus = BoolPref("hide_song_status", false)
     /** The full player's visualizer behind its bottom buttons (Settings > Appearance). */
     val visualizer = EnumPref("visualizer", VisualizerStyle.BARS, VisualizerStyle.entries)
+    /** How soft the visualizer is drawn, as a blur radius in dp (0 = sharp). */
+    val visualizerBlur = IntPref("visualizer_blur", 0)
     val nerdStats = BoolPref("nerd_stats", false)
 
     private val all = listOf(
@@ -224,7 +226,7 @@ object Prefs {
     )
     private val choices = listOf(outputPcmMode, bitPerfectMode, visualizer)
 
-    private val numbers = listOf(scrobbleMinDuration, scrobbleDelaySeconds, crossfadeSeconds)
+    private val numbers = listOf(scrobbleMinDuration, scrobbleDelaySeconds, crossfadeSeconds, visualizerBlur)
     private val floats = listOf(scrobbleDelayPercent)
 
     // Older names kept so the rest of the app reads naturally.
