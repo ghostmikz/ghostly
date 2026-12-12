@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/readme/gallery.png" width="900" alt="Album, Queue, Replay and Appearance settings">
+  <img src="docs/readme/gallery.png" width="900" alt="Album, Queue and Replay">
 </p>
 
 <p align="center">
