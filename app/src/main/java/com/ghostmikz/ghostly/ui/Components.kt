@@ -313,7 +313,12 @@ fun SquareCard(song: Song?, title: String, subtitle: String, width: Dp = 160.dp,
 fun <T> Shelf(title: String, items: List<T>, key: (T) -> Any, card: @Composable (T) -> Unit) {
     if (items.isEmpty()) return
     ShelfTitle(title)
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    // A keyed row holds on to the card it showed first, so a song that just moved to
+    // the front (Recently Played) would land off screen to the left: go back to it.
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    val first = key(items.first())
+    LaunchedEffect(first) { state.scrollToItem(0) }
+    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(items, key = key) { card(it) }
     }
 }
