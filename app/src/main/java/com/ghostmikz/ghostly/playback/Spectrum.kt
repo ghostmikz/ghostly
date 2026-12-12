@@ -47,8 +47,8 @@ object Spectrum {
         /** Media time of the next sample to be written. */
         private var headUs = Long.MIN_VALUE
 
-        @Volatile private var anchorUs = Long.MIN_VALUE
-        @Volatile private var anchorNanos = 0L
+        private var anchorUs = Long.MIN_VALUE
+        private var anchorNanos = 0L
         @Volatile var playing = false
         @Volatile var volume = 1f
 
@@ -71,7 +71,8 @@ object Spectrum {
             anchorUs = Long.MIN_VALUE
         }
 
-        /** Where the output's playhead is, as the player last asked it. */
+        /** Where the output's playhead is, as the player last asked it. Both values change together. */
+        @Synchronized
         fun anchor(positionUs: Long) {
             anchorUs = positionUs
             anchorNanos = System.nanoTime()

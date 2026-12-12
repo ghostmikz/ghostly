@@ -44,7 +44,7 @@ private const val RELEASE = 7f
  * [blur] (dp) softens it; blur needs Android 12, older phones draw it sharp.
  */
 @Composable
-fun AudioVisualizer(style: VisualizerStyle, isPlaying: Boolean, blend: Boolean, blur: Int = 0, modifier: Modifier = Modifier) {
+fun AudioVisualizer(style: VisualizerStyle, isPlaying: Boolean, blend: Boolean, modifier: Modifier = Modifier, blur: Int = 0) {
     if (style == VisualizerStyle.OFF) return
     val foreground = rememberIsForeground()
     val analyzer = remember { SpectrumAnalyzer(bands = BANDS) }
