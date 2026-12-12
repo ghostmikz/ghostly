@@ -14,7 +14,7 @@ class BoolPref internal constructor(private val key: String, private val default
     val state: StateFlow<Boolean> = flow
     val value: Boolean get() = flow.value
 
-    internal fun load(sp: SharedPreferences) { flow.value = sp.getBoolean(key, default) }
+    internal fun load(sp: SharedPreferences) { flow.value = runCatching { sp.getBoolean(key, default) }.getOrDefault(default) }
 
     fun set(on: Boolean) {
         flow.value = on
@@ -28,7 +28,7 @@ class IntPref internal constructor(private val key: String, private val default:
     val state: StateFlow<Int> = flow
     val value: Int get() = flow.value
 
-    internal fun load(sp: SharedPreferences) { flow.value = sp.getInt(key, default) }
+    internal fun load(sp: SharedPreferences) { flow.value = runCatching { sp.getInt(key, default) }.getOrDefault(default) }
 
     fun set(v: Int) {
         flow.value = v
@@ -41,7 +41,7 @@ class FloatPref internal constructor(private val key: String, private val defaul
     val state: StateFlow<Float> = flow
     val value: Float get() = flow.value
 
-    internal fun load(sp: SharedPreferences) { flow.value = sp.getFloat(key, default) }
+    internal fun load(sp: SharedPreferences) { flow.value = runCatching { sp.getFloat(key, default) }.getOrDefault(default) }
 
     fun set(v: Float) {
         flow.value = v
@@ -291,12 +291,12 @@ object Prefs {
 
     private fun reload() {
         _lastfmUser.value = account.getString("lastfm_user", "").orEmpty()
-        _theme.value = sp.getString("theme", "system") ?: "system"
+        _theme.value = runCatching { sp.getString("theme", "system") }.getOrNull() ?: "system"
         // Defensive, like the enum settings: a stray import must not crash every launch.
         _lyricsFolder.value = runCatching { device.getString("lyrics_folder", "") }.getOrNull() ?: ""
         _hiddenSongs.value = (runCatching { device.getString("hidden_songs", "") }.getOrNull() ?: "")
             .split(',').mapNotNull { it.toLongOrNull() }.toSet()
-        _localSort.value = sp.getString("local_music_sort", null)
+        _localSort.value = runCatching { sp.getString("local_music_sort", null) }.getOrNull()
             ?.let { saved -> LocalMusicSort.entries.firstOrNull { it.name == saved } } ?: LocalMusicSort.TITLE_ASC
         all.forEach { it.load(if (it.onDevice) device else sp) }
         numbers.forEach { it.load(sp) }
