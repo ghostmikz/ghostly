@@ -17,43 +17,69 @@
 </p>
 
 <p align="center">
-  <img src="docs/readme/hero.png" width="860" alt="Listen Now, Player and Library screens">
+  <img src="docs/readme/hero.png" width="900" alt="Listen Now, the player and the Library">
 </p>
 
 <p align="center">
-  <img src="docs/readme/queue.png" width="31%" alt="Queue">
-  <img src="docs/readme/album.png" width="31%" alt="Album">
-  <img src="docs/readme/replay.png" width="31%" alt="Replay">
+  <img src="docs/readme/gallery.png" width="900" alt="Album, Queue, Replay and Appearance settings">
 </p>
 
 <p align="center">
-  <img src="docs/readme/landscape.png" width="80%" alt="Player in landscape">
+  <img src="docs/readme/landscape.png" width="760" alt="The player in landscape">
 </p>
 
 <p align="center"><sub>Music in the screenshots is Creative Commons, from the Internet Archive netlabels collection:
 ProleteR, Boogie Belgique, Candlegravity, Poodleplay Arkestra and The Underscore Orkestra.</sub></p>
 
+## Install
+
+1. Download the latest `ghostly-vX.Y.Z.apk` from [Releases](https://github.com/ghostmikz/ghostly/releases/latest) on your phone.
+2. Open it. Android asks once to allow installing apps from your browser or file manager.
+3. Allow Ghostly to read your music when it asks.
+
+New versions install over the old one and keep your playlists, history, likes and settings.
+Needs Android 8.0 or newer.
+
 ## Features
 
-- **BitChord-style design**: floating tab bar and mini player, an Apple Music-like player
-  with a backdrop drawn from the cover, light and dark themes, optional Liquid Glass
-  tab bar (Android 12+)
-- **Listen Now**: mixes and shelves built from your own listening (recently played,
-  most played, recently added)
-- **Library**: songs, artists, albums, playlists and folders, plus search
-- **Clean-up tools**: find duplicate songs, and hide songs you never want to see in the library
-- **Playlists**: Liked first, then your own; add songs from any song's menu
-- **Player**: shuffle, repeat, queue, "play next", swipe to play next, volume bar,
-  sleep timer (after this song, presets or a custom time)
-- **Replay**: your top songs, artists, albums and genres, counted on the phone,
-  with story cards and a picture you can share
-- **Home screen widgets**: 2x2, 4x2 and a 4x1 capsule with Like and Shuffle
-- **Last.fm**: sign in with your account, scrobble tracks and show "now playing";
-  scrobbles made offline are kept and sent when the internet is back
-- **Audio output**: 16-bit or 32-bit float output, prefer a USB DAC, and bit-perfect output
-  to a DAC (Android 14 USB DAC, AAudio exclusive for built-in DACs, or Ghostly's own USB
-  driver with the DAC's volume)
-- **Your data**: export and import settings, history, playlists and Replay as one JSON file
+**Playing music**
+- Shuffle, repeat, queue with drag to reorder, "Play next", swipe the player or mini player to change songs
+- Crossfade between songs (0 to 12 seconds), skip silence, sleep timer (after this song, presets or a custom time)
+- Synced lyrics, from tags inside the file or `.lrc` files in a folder you pick
+- Audio visualizer behind the player buttons: Bars, Wave or Glow, with an optional blur
+- Opens the phone's built-in equalizer
+
+**Your library**
+- Songs, artists, albums, playlists and folders, with search that matches any words in any order
+- Sort by title or by date added or changed
+- Playlists, with Liked always first; reorder, rename and delete
+- Find duplicate songs, and hide songs you never want to see
+
+**Look and feel**
+- Floating tab bar and mini player, and a player that takes its colours from the album cover
+- Light and dark themes, optional Liquid Glass tab bar (Android 12+), landscape layout
+- Listen Now: shelves built from your own listening (recently played, most played, recently added)
+- Replay: your top songs, artists, albums and genres, with story cards and a picture you can share
+
+**Around the phone**
+- Home screen widgets: 2x2, 4x2 and a 4x1 capsule with Like and Shuffle
+- Voice search ("play ... on Ghostly") and Android Auto (not yet tried in a real car)
+- Last.fm: scrobbling and "now playing"; scrobbles made offline are sent when the internet is back
+
+**For audio fans** (experimental, not yet tested on real hardware)
+- 16-bit or 32-bit float output, and a setting to prefer a USB DAC
+- Bit-perfect output to a DAC: Android 14's USB mode, AAudio exclusive for built-in DACs,
+  or Ghostly's own USB driver with the DAC's volume
+
+**Your data**
+- Export and import settings, history, playlists and Replay as one JSON file
+- Moving to a new phone: history, likes and playlists find your songs again by title, artist and length
+
+## Privacy
+
+Ghostly has no ads, no accounts and no tracking. Everything (history, playlists, Replay)
+stays on your phone. The only thing that goes online is Last.fm, and only if you sign in.
+Your Last.fm sign-in is never included in Android's cloud backup.
 
 ## Build
 
