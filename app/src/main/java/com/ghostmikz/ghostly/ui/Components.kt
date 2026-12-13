@@ -51,6 +51,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -212,10 +213,17 @@ fun SongRow(
     menu: @Composable (onDismiss: () -> Unit) -> Unit,
     trackNumber: Int? = null,
     onPlayNext: (() -> Unit)? = null,
+    /** Long-press picks songs for the selection bar; while any are picked, taps pick too. */
+    selection: SongSelection? = null,
 ) {
+    val selecting = selection != null && selection.active
+    val tick = rememberTick()
+    val picked = selecting && selection!!.contains(song.id)
+    val tap = if (selecting) ({ selection!!.toggle(song.id) }) else onClick
+    val longPress: (() -> Unit)? = selection?.let { sel -> { tick(); sel.toggle(song.id) } }
     val swipe by com.ghostmikz.ghostly.data.Prefs.swipePlayNext.state.collectAsState()
-    if (onPlayNext == null || !swipe) {
-        SongRowContent(song, playing, onClick, menu, trackNumber)
+    if (onPlayNext == null || !swipe || selecting) {
+        SongRowContent(song, playing, tap, menu, trackNumber, longPress, if (selecting) picked else null)
         return
     }
     // "Play next on swipe": drag the row to the right to queue it next; it springs back.
@@ -236,7 +244,7 @@ fun SongRow(
                 Text("Play Next", color = GhostlyColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         },
-    ) { Box(Modifier.background(GhostlyColors.Background)) { SongRowContent(song, playing, onClick, menu, trackNumber) } }
+    ) { Box(Modifier.background(GhostlyColors.Background)) { SongRowContent(song, playing, tap, menu, trackNumber, longPress, null) } }
 }
 
 @Composable
@@ -246,6 +254,9 @@ private fun SongRowContent(
     onClick: () -> Unit,
     menu: @Composable (onDismiss: () -> Unit) -> Unit,
     trackNumber: Int?,
+    onLongClick: (() -> Unit)?,
+    /** Null outside selection; otherwise whether this row is picked. */
+    picked: Boolean?,
 ) {
     var open by remember { mutableStateOf(false) }
     // BitChord's album rows: the playing one fades to the accent, with a faint
@@ -253,10 +264,16 @@ private fun SongRowContent(
     val tinted = trackNumber != null && playing
     val titleColor by animateColorAsState(if (tinted) GhostlyColors.Accent else GhostlyColors.Text, label = "song row title")
     val rowBackground by animateColorAsState(
-        if (tinted) GhostlyColors.Accent.copy(alpha = 0.14f) else Color.Transparent, label = "song row background",
+        when {
+            picked == true -> GhostlyColors.Text.copy(alpha = 0.10f)
+            tinted -> GhostlyColors.Accent.copy(alpha = 0.14f)
+            else -> Color.Transparent
+        },
+        label = "song row background",
     )
     Row(
-        Modifier.fillMaxWidth().drawBehind { drawRect(rowBackground) }.clickable(onClick = onClick).padding(start = 16.dp),
+        Modifier.fillMaxWidth().drawBehind { drawRect(rowBackground) }
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(start = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (trackNumber != null) {
@@ -283,7 +300,9 @@ private fun SongRowContent(
                 }
                 Text(formatTime(song.durationMs), color = GhostlyColors.TextSecondary, fontSize = 15.sp,
                     modifier = Modifier.padding(start = 8.dp))
-                Box {
+                if (picked != null) {
+                    Box(Modifier.size(48.dp), Alignment.Center) { PickedMark(picked) }
+                } else Box {
                     IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = GhostlyColors.Text) }
                     DropdownMenu(expanded = open, onDismissRequest = { open = false },
                         containerColor = GhostlyColors.Card, shape = RoundedCornerShape(14.dp)) { menu { open = false } }
@@ -590,7 +609,7 @@ fun SongMenuItems(song: Song, actions: LibraryActions, onDismiss: () -> Unit) {
         onClick = { onDismiss(); run() },
     )
     item("Play next", BitChordIcons.Queue) { actions.playNext(song); QueueNotice.show("Song will play next") }
-    item("Add to playlist", BitChordIcons.Plus) { actions.addToPlaylist(song) }
+    item("Add to playlist", BitChordIcons.Plus) { actions.addToPlaylist(listOf(song)) }
     actions.removeFromPlaylist?.let { remove -> item("Remove from playlist", BitChordIcons.Library) { remove(song) } }
     item(if (fav) "Remove from Liked" else "Like", if (fav) BitChordIcons.StarFilled else BitChordIcons.Star) {
         com.ghostmikz.ghostly.data.History.toggleFavorite(song.id)

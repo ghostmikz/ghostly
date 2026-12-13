@@ -151,10 +151,12 @@ fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () ->
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlaylistPickerSheet(song: Song?, library: Library, onDismiss: () -> Unit) {
+fun PlaylistPickerSheet(songs: List<Song>, library: Library, onDismiss: () -> Unit) {
+    val song = songs.singleOrNull()
+    val ids = remember(songs) { songs.map { it.id } }
     val context = LocalContext.current
     val all by Playlists.playlists.collectAsState()
-    val startCreating = song == null
+    val startCreating = songs.isEmpty()
     var creating by remember { mutableStateOf(startCreating) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -183,8 +185,8 @@ fun PlaylistPickerSheet(song: Song?, library: Library, onDismiss: () -> Unit) {
                 LaunchedEffect(Unit) { focus.requestFocus() }
                 val create = {
                     closeAfter {
-                        Playlists.create(name, listOfNotNull(song?.id))
-                        if (song != null) notice("Added to playlist")
+                        Playlists.create(name, ids)
+                        if (ids.isNotEmpty()) notice("Added to playlist")
                     }
                 }
                 SheetTopBar(
@@ -210,7 +212,7 @@ fun PlaylistPickerSheet(song: Song?, library: Library, onDismiss: () -> Unit) {
                     confirmEnabled = selected.isNotEmpty(),
                     onConfirm = {
                         closeAfter {
-                            val r = Playlists.add(selected, listOfNotNull(song?.id))
+                            val r = Playlists.add(selected, ids)
                             notice(when {
                                 r.added > 1 -> "Added to ${r.added} playlists"
                                 r.added == 1 -> "Added to playlist"
@@ -228,6 +230,10 @@ fun PlaylistPickerSheet(song: Song?, library: Library, onDismiss: () -> Unit) {
                             Text(song.artist, color = GhostlyColors.TextSecondary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    HorizontalDivider(thickness = 0.5.dp, color = GhostlyColors.Outline)
+                } else if (songs.size > 1) {
+                    Text(countText(songs.size, "song"), color = GhostlyColors.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp))
                     HorizontalDivider(thickness = 0.5.dp, color = GhostlyColors.Outline)
                 }
                 Text("ADD TO PLAYLIST", color = GhostlyColors.TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,

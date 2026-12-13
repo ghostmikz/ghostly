@@ -1,7 +1,32 @@
 package com.ghostmikz.ghostly.data
 
-fun Song.matchesQuery(query: String): Boolean = matchesWords(query, title, artist, album)
+import java.text.Normalizer
 
-/** Every word of [query] is somewhere in [fields], so "daft punk one more time" finds the song. */
-fun matchesWords(query: String, vararg fields: String): Boolean =
-    query.split(' ').all { word -> word.isEmpty() || fields.any { it.contains(word, ignoreCase = true) } }
+fun Song.matchesQuery(query: String): Boolean =
+    matchesWords(query, title, artist, album, fileName.substringBeforeLast('.'))
+
+/**
+ * Every word of [query] is somewhere in [fields], so "daft punk one more time" finds the song.
+ * Accents don't count: "beyonce" finds "Beyoncé".
+ */
+fun matchesWords(query: String, vararg fields: String): Boolean {
+    val words = query.split(' ').filter { it.isNotEmpty() }.map(::foldForSearch)
+    if (words.isEmpty()) return true
+    val folded = fields.map(::foldForSearch)
+    return words.all { word -> folded.any { it.contains(word) } }
+}
+
+private val marks = Regex("\\p{Mn}+")
+
+internal fun foldForSearch(text: String): String {
+    val lower = text.lowercase()
+    if (lower.all { it.code < 128 }) return lower
+    return marks.replace(Normalizer.normalize(lower, Normalizer.Form.NFD), "")
+}
+
+/** The letter a name is filed under in the A–Z strip: its first letter without accents, or "#". */
+fun indexLetter(name: String): String {
+    val first = name.trimStart().firstOrNull() ?: return "#"
+    val folded = foldForSearch(first.toString()).firstOrNull() ?: first
+    return if (folded.isLetter()) folded.uppercaseChar().toString() else "#"
+}

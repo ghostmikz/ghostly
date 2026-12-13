@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ghostmikz.ghostly.data.History
+import com.ghostmikz.ghostly.data.KeepScreenOn
 import com.ghostmikz.ghostly.data.Prefs
 import com.ghostmikz.ghostly.ui.*
 import com.ghostmikz.ghostly.ui.icons.BitChordIcons
@@ -278,9 +279,6 @@ private fun PermissionScreen(onAllow: () -> Unit) {
 }
 
 /** What the content area shows: a tab, or a page pushed on top of it. */
-/** Stand-in for "no song": the picker was opened to make a new playlist. */
-private val NEW_PLAYLIST = com.ghostmikz.ghostly.data.Song(-1, "", "", "", -1, 0, 0, 0, 0, "")
-
 private data class Page(val tab: Int, val depth: Int, val screen: Screen?)
 
 private val TABS = listOf(
@@ -306,14 +304,19 @@ private fun Main(vm: PlayerViewModel) {
     // Opening the page already on top would put two pages with the same saved-state key
     // on screen during the fade, which crashes; it stays where it is instead.
     val push: (Screen) -> Unit = { if (stack.lastOrNull() != it) stack += it }
-    // BitChord's "Add to playlist" sheet, for a song or (NEW_PLAYLIST) to make a playlist.
-    // The picker's song is kept by id across recreation, and found again in the library.
-    var pickerForId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // BitChord's "Add to playlist" sheet, for some songs or (none) to make a playlist.
+    // The picker's songs are kept by id across recreation, and found again in the library.
+    var pickerForIds by rememberSaveable { mutableStateOf(LongArray(0)) }
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
     val actions = remember(vm) {
         LibraryActions(
             play = { songs, i, shuffle, from -> vm.play(songs, i, shuffle, from) },
-            playNext = { vm.playNext(it) },
+            playNext = { vm.playNext(listOf(it)) },
+            playNextAll = { vm.playNext(it) },
+            hide = { songs ->
+                com.ghostmikz.ghostly.data.Prefs.hideSongs(songs.map { it.id })
+                vm.loadLibrary()
+            },
             openAlbum = { push(Screen.AlbumScreen(it)) },
             openArtist = { push(Screen.ArtistScreen(it)) },
             openFolder = { push(Screen.FolderScreen(it)) },
@@ -322,7 +325,7 @@ private fun Main(vm: PlayerViewModel) {
             openSettings = { push(Screen.Settings) },
             back = back,
             openPlaylist = { push(Screen.PlaylistScreen(it)) },
-            addToPlaylist = { pickerForId = (it ?: NEW_PLAYLIST).id; pickerOpen = true },
+            addToPlaylist = { pickerForIds = it.map { s -> s.id }.toLongArray(); pickerOpen = true },
         )
     }
 
@@ -363,6 +366,18 @@ private fun Main(vm: PlayerViewModel) {
     BackHandler(enabled = !playerOpen && replayStory == null && stack.isNotEmpty()) { back() }
     BackHandler(enabled = !playerOpen && replayStory == null && stack.isEmpty() && tab != 0) { tab = 0 }
     LaunchedEffect(state.current == null) { if (state.current == null && playerOpen) settle(false) }
+
+    val keepScreenOn by Prefs.keepScreenOn.state.collectAsStateWithLifecycle()
+    val rootView = LocalView.current
+    val screenStaysOn = when (keepScreenOn) {
+        KeepScreenOn.OFF -> false
+        KeepScreenOn.PLAYER -> playerOpen
+        KeepScreenOn.ALWAYS -> true
+    }
+    androidx.compose.runtime.DisposableEffect(rootView, screenStaysOn) {
+        rootView.keepScreenOn = screenStaysOn
+        onDispose { rootView.keepScreenOn = false }
+    }
 
     // Read through derivedStateOf: these only change at a threshold, so the screen
     // recomposes then, not on every frame of the sheet's drag or spring.
@@ -430,6 +445,7 @@ private fun Main(vm: PlayerViewModel) {
         LocalIsPlaying provides state.isPlaying,
         LocalAppBackdrop provides if (record) appBackdrop else null,
         LocalLiquidGlassEnabled provides liquid,
+        LocalPageCovered provides (playerOpen || replayStory != null),
     ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenH = with(LocalDensity.current) { maxHeight.toPx() }
@@ -637,8 +653,11 @@ private fun Main(vm: PlayerViewModel) {
         }
 
         if (pickerOpen) {
-            val pickerSong = pickerForId?.takeIf { it != NEW_PLAYLIST.id }?.let { id -> library.songs.firstOrNull { it.id == id } }
-            PlaylistPickerSheet(song = pickerSong, library = library) { pickerOpen = false }
+            val pickerSongs = remember(pickerForIds, library.songs) {
+                val byId = library.songs.associateBy { it.id }
+                pickerForIds.toList().mapNotNull { byId[it] }
+            }
+            PlaylistPickerSheet(songs = pickerSongs, library = library) { pickerOpen = false }
         }
 
         // ---- the player, sliding up from the bottom and following the finger ----

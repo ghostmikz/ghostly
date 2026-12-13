@@ -2,6 +2,7 @@ package com.ghostmikz.ghostly.ui
 
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.VolumeDown
 import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -178,8 +180,8 @@ private fun MainPage(songCount: Int, open: (Page) -> Unit) {
     data class Entry(val icon: ImageVector, val title: String, val words: String, val page: Page)
     val entries = listOf(
         Entry(Icons.Outlined.Person, "Account & integrations", "last.fm lastfm scrobble scrobbling now playing sign in account", Page.Account),
-        Entry(Icons.Outlined.PlayCircle, "Playback", "skip silence equalizer eq bass audio crossfade output precision pcm bit depth float 16-bit 32-bit sample rate usb dac bit-perfect bitperfect exclusive hi-res volume convert", Page.Playback),
-        Entry(Icons.Outlined.Brush, "Appearance", "liquid glass glass performance theme visualizer spectrum bars wave glow dark mode light mode system reduce animation blur blend colors full-screen cover art album", Page.Appearance),
+        Entry(Icons.Outlined.PlayCircle, "Playback", "skip silence equalizer eq bass audio crossfade fade pause play output precision pcm bit depth float 16-bit 32-bit sample rate usb dac bit-perfect bitperfect exclusive hi-res volume convert", Page.Playback),
+        Entry(Icons.Outlined.Brush, "Appearance", "liquid glass glass performance theme keep screen on awake visualizer spectrum bars wave glow dark mode light mode system reduce animation blur blend colors full-screen cover art album", Page.Appearance),
         Entry(Icons.Outlined.LibraryMusic, "Local Music", "rescan scan library songs folders filter non-music recordings wav lyrics lrc duplicates copies hidden hide", Page.Local),
         Entry(Icons.Outlined.Storage, "Storage", "clear image cache artwork space", Page.Storage),
         Entry(Icons.Outlined.Inventory2, "Your data", "clear history liked favorites export import backup json", Page.Data),
@@ -317,6 +319,14 @@ private fun PlaybackPage() {
                 { Prefs.crossfadeSeconds.set(it.roundToInt()) }, 0f..12f, 11,
             )
         }
+        val fade by Prefs.fadeMs.state.collectAsState()
+        Bypassed(bitPerfectReady) {
+            SliderRow(
+                Icons.Outlined.VolumeDown, "Fade on play, pause and skip", "Eases the sound in and out",
+                if (fade == 0) "Off" else "%.1fs".format(java.util.Locale.ROOT, fade / 1000f), fade.toFloat(),
+                { Prefs.fadeMs.set((it / 100f).roundToInt() * 100) }, 0f..1000f, 9,
+            )
+        }
         NavRow(Icons.Outlined.Equalizer, "Equalizer", "Tone and bands, from your phone's equalizer", last = true) {
             val opened = runCatching {
                 context.startActivity(
@@ -370,6 +380,29 @@ private fun AppearancePage() {
                 valueRange = 0f..24f, steps = 23, last = true,
             )
         }
+    }
+    Spacer(Modifier.height(20.dp))
+    val keepOn by Prefs.keepScreenOn.state.collectAsState()
+    Card {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.LightMode, null, tint = GhostlyColors.Text, modifier = Modifier.size(26.dp))
+            Column(Modifier.padding(start = 18.dp)) {
+                Text("Keep screen on", color = GhostlyColors.Text, fontSize = 18.sp)
+                Text(
+                    when (keepOn) {
+                        com.ghostmikz.ghostly.data.KeepScreenOn.OFF -> "The screen turns off as usual"
+                        com.ghostmikz.ghostly.data.KeepScreenOn.PLAYER -> "While the player is open"
+                        com.ghostmikz.ghostly.data.KeepScreenOn.ALWAYS -> "While Ghostly is on screen"
+                    },
+                    color = GhostlyColors.TextSecondary, fontSize = 14.sp,
+                )
+            }
+        }
+        SegmentedTabs(
+            com.ghostmikz.ghostly.data.KeepScreenOn.entries.map { it.label },
+            keepOn.ordinal, { Prefs.keepScreenOn.set(com.ghostmikz.ghostly.data.KeepScreenOn.entries[it]) },
+            Modifier.padding(bottom = 16.dp), container = GhostlyColors.CardHigh,
+        )
     }
     Spacer(Modifier.height(20.dp))
     Card {

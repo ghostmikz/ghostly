@@ -291,9 +291,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * BitChord's "Play next": straight after the current track, at the head of
      * the user's own queue, tagged so a later shuffle leaves it where it is.
      */
-    fun playNext(song: Song) = controller?.let { c ->
-        if (c.mediaItemCount == 0) play(listOf(song), from = song.title)
-        else c.addMediaItem(c.currentMediaItemIndex + 1, song.toMediaItem().asQueueEntry(QueueTier.USER_QUEUE))
+    fun playNext(songs: List<Song>) = controller?.let { c ->
+        if (songs.isEmpty()) return@let
+        if (c.mediaItemCount == 0) play(songs, from = songs.first().title)
+        else c.addMediaItems(c.currentMediaItemIndex + 1, songs.map { it.toMediaItem().asQueueEntry(QueueTier.USER_QUEUE) })
     }
 
     override fun onCleared() {

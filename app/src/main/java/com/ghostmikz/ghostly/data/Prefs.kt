@@ -51,7 +51,7 @@ class FloatPref internal constructor(private val key: String, private val defaul
 
 /** One choice among an enum's values, saved by name (BitChord's output settings). */
 class EnumPref<E : Enum<E>> internal constructor(
-    private val key: String,
+    internal val key: String,
     private val default: E,
     private val values: List<E>,
     internal val onDevice: Boolean = false,
@@ -178,6 +178,8 @@ object Prefs {
     val skipSilenceOn = BoolPref("skip_silence", false)
     /** BitChord's crossfade, in whole seconds; 0 is off (the default). */
     val crossfadeSeconds = IntPref("crossfade_seconds", 0)
+    /** A short volume fade on play, pause and skip, in milliseconds; 0 is off. */
+    val fadeMs = IntPref("fade_ms", 0)
     // Audio output, as BitChord's AppSettings
     val outputPcmMode = EnumPref("output_pcm_mode", OutputPcmMode.PCM_16, OutputPcmMode.entries)
     /** Prefer an attached USB audio output over the system's normal route. */
@@ -218,15 +220,17 @@ object Prefs {
     /** How soft the visualizer is drawn, as a blur radius in dp (0 = sharp). */
     val visualizerBlur = IntPref("visualizer_blur", 0)
     val nerdStats = BoolPref("nerd_stats", false)
+    val keepScreenOn = EnumPref("keep_screen_on", KeepScreenOn.OFF, KeepScreenOn.entries)
 
     private val all = listOf(
         lastfmEnabled, scrobbleOn, nowPlayingOn, lastfmPrimaryArtistOnly, skipSilenceOn, reduceAnimation, reduceBlur, noBlend, fullCover, fullAlbumCover,
         liquidGlass, glassPerformance, filterNonMusic, swipePlayNext, stopOnClose, hideVolume, hideStatusBar, queueHistory, hideSongStatus, nerdStats,
         preferUsbDac, usbAllowFixedVolume, convertForLimitedDac,
     )
-    private val choices = listOf(outputPcmMode, bitPerfectMode, visualizer)
+    private val choices = listOf(outputPcmMode, bitPerfectMode, visualizer, keepScreenOn)
+    private val choiceKeys get() = choices.map { it.key }.toSet()
 
-    private val numbers = listOf(scrobbleMinDuration, scrobbleDelaySeconds, crossfadeSeconds, visualizerBlur)
+    private val numbers = listOf(scrobbleMinDuration, scrobbleDelaySeconds, crossfadeSeconds, visualizerBlur, fadeMs)
     private val floats = listOf(scrobbleDelayPercent)
 
     // Older names kept so the rest of the app reads naturally.
@@ -338,7 +342,7 @@ object Prefs {
     fun exportJson(): JSONObject {
         val o = JSONObject()
         sp.all.forEach { (k, v) ->
-            if ((v is Boolean || v is Int || v is Float || k == "theme" || k == "local_music_sort" || k == "output_pcm_mode" || k == "visualizer") &&
+            if ((v is Boolean || v is Int || v is Float || k == "theme" || k == "local_music_sort" || k in choiceKeys) &&
                 !k.startsWith("lastfm_user") && !k.startsWith("lastfm_session") && k !in NOT_BACKED_UP
             ) o.put(k, v)
         }
@@ -351,7 +355,7 @@ object Prefs {
                 when {
                     k.startsWith("lastfm_user") || k.startsWith("lastfm_session") || k in NOT_BACKED_UP -> Unit
                     k == "theme" -> putString(k, o.optString(k, "system"))
-                    k == "local_music_sort" || k == "output_pcm_mode" || k == "visualizer" -> putString(k, o.optString(k))
+                    k == "local_music_sort" || k in choiceKeys -> putString(k, o.optString(k))
                     k == "scrobble_delay_percent" -> putFloat(k, o.optDouble(k, 0.5).toFloat())
                     o.opt(k) is Int -> putInt(k, o.optInt(k))
                     else -> putBoolean(k, o.optBoolean(k))
@@ -364,3 +368,6 @@ object Prefs {
 
 /** How the full player shows the music behind its bottom buttons. */
 enum class VisualizerStyle(val label: String) { OFF("Off"), BARS("Bars"), WAVE("Wave"), GLOW("Glow") }
+
+/** When Ghostly keeps the screen from turning off. */
+enum class KeepScreenOn(val label: String) { OFF("Off"), PLAYER("Player"), ALWAYS("Always") }

@@ -52,6 +52,10 @@ import com.ghostmikz.ghostly.ui.icons.BitChordIcons
 data class LibraryActions(
     val play: (songs: List<Song>, start: Int, shuffle: Boolean, from: String) -> Unit,
     val playNext: (Song) -> Unit,
+    /** Several songs straight after the current one, in the order given. */
+    val playNextAll: (List<Song>) -> Unit = {},
+    /** Takes songs out of Ghostly (Settings > Local Music > Hidden songs brings them back). */
+    val hide: (List<Song>) -> Unit = {},
     val openAlbum: (Long) -> Unit,
     val openArtist: (String) -> Unit,
     val openFolder: (String) -> Unit,
@@ -60,8 +64,8 @@ data class LibraryActions(
     val openSettings: () -> Unit,
     val back: () -> Unit,
     val openPlaylist: (String) -> Unit = {},
-    /** Opens BitChord's "Add to playlist" sheet for a song (null = make a new playlist). */
-    val addToPlaylist: (Song?) -> Unit = {},
+    /** Opens BitChord's "Add to playlist" sheet for these songs (none = make a new playlist). */
+    val addToPlaylist: (List<Song>) -> Unit = {},
     /** Set on a playlist's own page: the song menu then offers "Remove from playlist". */
     val removeFromPlaylist: ((Song) -> Unit)? = null,
 )
@@ -104,6 +108,8 @@ fun LibraryScreen(
     // Held out here, above the per-tab lists, so the pill slides across a tab
     // change instead of starting over in the new list.
     val tabSlide = rememberSegmentSlide(tab)
+    // A letter jump lands its first row just under the pinned top buttons.
+    val topBarPx = with(LocalDensity.current) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp).roundToPx() }
     val header: @Composable () -> Unit = {
         Column {
             TopBarSpace()
@@ -132,34 +138,55 @@ fun LibraryScreen(
     when (tab) {
         0 -> Box(Modifier.fillMaxSize()) {
             val listState = rememberLazyListState()
+            val selection = rememberSongSelection()
+            val songLetters = remember(songs, sort) {
+                if (sort == LocalMusicSort.TITLE_ASC || sort == LocalMusicSort.TITLE_DESC) letterSections(songs.map { it.title }) else emptyList()
+            }
             // The field is in the header, at the top of the list.
             LaunchedEffect(searchRequests) { if (searchRequests > 0) listState.animateScrollToItem(0) }
-            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomPad)) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomPad + selectionRoom(selection))) {
                 item { header() }
                 itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
                     Box(Modifier.animateItem()) {
-                        SongRow(s, s.id == currentId, { actions.play(songs, i, false, "Library") }, { SongMenuItems(s, actions, it) }, onPlayNext = { actions.playNext(s) })
+                        SongRow(s, s.id == currentId, { actions.play(songs, i, false, "Library") }, { SongMenuItems(s, actions, it) },
+                            onPlayNext = { actions.playNext(s) }, selection = selection)
                     }
                 }
             }
             // The header is row 0, so the songs start at 1.
             val playingRow = remember(songs, currentId) { songs.indexOfFirst { it.id == currentId }.takeIf { it >= 0 }?.plus(1) }
-            LocateTargetFor(listState, playingRow)
+            // Out of the way while the selection bar has the bottom of the screen.
+            LocateTargetFor(listState, playingRow.takeUnless { selection.active })
+            val pastHeader by remember { derivedStateOf { listState.isScrollInProgress && listState.firstVisibleItemIndex > 0 } }
+            FastScrollLetters(songLetters, songs.size, pastHeader, bottomPad) { listState.scrollToItem(it + 1, -topBarPx) }
+            SelectionBar(selection, songs, actions, bottomPad)
         }
-        1 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPad)) {
-            item { header() }
-            items(library.artists, key = { it.name }) { a -> ArtistRow(a) { actions.openArtist(a.name) } }
-        }
-        2 -> LazyVerticalGrid(
-            GridCells.Adaptive(160.dp), Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = bottomPad),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) { header() }
-            items(library.albums, key = { it.id }) { a ->
-                Box(Modifier.padding(horizontal = 8.dp)) { AlbumTile(a) { actions.openAlbum(a.id) } }
+        1 -> Box(Modifier.fillMaxSize()) {
+            val listState = rememberLazyListState()
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomPad)) {
+                item { header() }
+                items(library.artists, key = { it.name }) { a -> ArtistRow(a) { actions.openArtist(a.name) } }
             }
+            val letters = remember(library.artists) { letterSections(library.artists.map { it.name }) }
+            val pastHeader by remember { derivedStateOf { listState.isScrollInProgress && listState.firstVisibleItemIndex > 0 } }
+            FastScrollLetters(letters, library.artists.size, pastHeader, bottomPad) { listState.scrollToItem(it + 1, -topBarPx) }
+        }
+        2 -> Box(Modifier.fillMaxSize()) {
+            val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+            LazyVerticalGrid(
+                GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), state = gridState,
+                contentPadding = PaddingValues(bottom = bottomPad),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) { header() }
+                items(library.albums, key = { it.id }) { a ->
+                    Box(Modifier.padding(horizontal = 8.dp)) { AlbumTile(a) { actions.openAlbum(a.id) } }
+                }
+            }
+            val letters = remember(library.albums) { letterSections(library.albums.map { it.title }) }
+            val pastHeader by remember { derivedStateOf { gridState.isScrollInProgress && gridState.firstVisibleItemIndex > 0 } }
+            FastScrollLetters(letters, library.albums.size, pastHeader, bottomPad) { gridState.scrollToItem(it + 1, -topBarPx) }
         }
         3 -> {
             val all by com.ghostmikz.ghostly.data.Playlists.playlists.collectAsState()
@@ -170,7 +197,7 @@ fun LibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) { header() }
-                item(key = "new") { Box(Modifier.padding(horizontal = 8.dp)) { PlaylistTile(null, library) { actions.addToPlaylist(null) } } }
+                item(key = "new") { Box(Modifier.padding(horizontal = 8.dp)) { PlaylistTile(null, library) { actions.addToPlaylist(emptyList()) } } }
                 items(all, key = { it.id }) { p ->
                     Box(Modifier.padding(horizontal = 8.dp)) { PlaylistTile(p, library) { actions.openPlaylist(p.id) } }
                 }
@@ -266,10 +293,11 @@ fun CollectionScreen(
         SongSortMenu(sortMenu, sort, onSelect = { sortName = it.name }, onDismiss = { sortMenu = false })
     }
     val listState = rememberLazyListState()
+    val selection = rememberSongSelection()
     // Brings the field (row 1, under the header) into view, just clear of the top bar.
     val topBarPx = with(LocalDensity.current) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp).roundToPx() }
     LaunchedEffect(searchRequests) { if (searchRequests > 0) listState.animateScrollToItem(1, -topBarPx) }
-    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomPad)) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomPad + selectionRoom(selection))) {
         item {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 TopBarSpace()
@@ -312,7 +340,7 @@ fun CollectionScreen(
         itemsIndexed(shown, key = { _, s -> s.id }) { i, s ->
             Box(Modifier.animateItem()) {
                 SongRow(s, s.id == currentId, { actions.play(shown, i, false, title) }, { SongMenuItems(s, actions, it) },
-                    trackNumber = if (numbered) s.track % 1000 else null, onPlayNext = { actions.playNext(s) })
+                    trackNumber = if (numbered) s.track % 1000 else null, onPlayNext = { actions.playNext(s) }, selection = selection)
             }
         }
     }
@@ -320,9 +348,13 @@ fun CollectionScreen(
     val playingRow = remember(shown, currentId, searching) {
         shown.indexOfFirst { it.id == currentId }.takeIf { it >= 0 }?.plus(if (searching) 2 else 1)
     }
-    LocateTargetFor(listState, playingRow)
+    LocateTargetFor(listState, playingRow.takeUnless { selection.active })
+    SelectionBar(selection, shown, actions, bottomPad)
     }
 }
+
+/** Extra room under a list while the selection bar covers its end. */
+private fun selectionRoom(selection: SongSelection): Dp = if (selection.active) 120.dp else 0.dp
 
 /** A dark rounded card with a big grey symbol, for collections without a cover (folders, favorites). */
 @Composable

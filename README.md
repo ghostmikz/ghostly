@@ -44,13 +44,15 @@ Needs Android 8.0 or newer.
 
 **Playing music**
 - Shuffle, repeat, queue with drag to reorder, "Play next", swipe the player or mini player to change songs
-- Crossfade between songs (0 to 12 seconds), skip silence, sleep timer (after this song, presets or a custom time)
+- Crossfade between songs (0 to 12 seconds), a soft fade on play, pause and skip, skip silence, sleep timer (after this song, presets or a custom time)
 - Synced lyrics, from tags inside the file or `.lrc` files in a folder you pick
 - Audio visualizer behind the player buttons: Bars, Wave or Glow, with an optional blur
 - Opens the phone's built-in equalizer
 
 **Your library**
-- Songs, artists, albums, playlists and folders, with search that matches any words in any order
+- Songs, artists, albums, playlists and folders, with search that matches any words in any order, ignores accents and finds untagged songs by file name
+- A–Z strip on long lists to jump to a letter
+- Long-press to select songs, then play them next, add them to a playlist, like or hide them
 - Sort by title or by date added or changed
 - Playlists, with Liked always first; reorder, rename and delete
 - Find duplicate songs, and hide songs you never want to see
@@ -58,6 +60,7 @@ Needs Android 8.0 or newer.
 **Look and feel**
 - Floating tab bar and mini player, and a player that takes its colours from the album cover
 - Light and dark themes, optional Liquid Glass tab bar (Android 12+), landscape layout
+- Keep the screen on while the player is open, or always
 - Listen Now: shelves built from your own listening (recently played, most played, recently added)
 - Replay: your top songs, artists, albums and genres, with story cards and a picture you can share
 

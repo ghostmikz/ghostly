@@ -91,6 +91,7 @@ class PlaybackService : MediaLibraryService() {
     /** The standby the next track fades in on. */
     private lateinit var spare: ExoPlayer
     private var crossfade: CrossfadeController? = null
+    private val softFade = SoftFade(scope) { crossfade?.isTransitioning() == true }
     private lateinit var playbackListener: Player.Listener // has the current track been added to History yet
 
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
@@ -281,7 +282,7 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val fader = newCrossfade()
-        session = MediaLibrarySession.Builder(this, SessionPlayer(player, fader), LibraryCallback())
+        session = MediaLibrarySession.Builder(this, SessionPlayer(player, fader, softFade), LibraryCallback())
             .setSessionActivity(openApp)
             .build()
 
@@ -447,6 +448,7 @@ class PlaybackService : MediaLibraryService() {
      * old AudioTrack is released only after the session points at the new one.
      */
     private fun rebuildPlayersForOutput(enableFloat: Boolean) {
+        softFade.release()
         val oldActive = player
         val oldSpare = spare
         val items = List(oldActive.mediaItemCount) { oldActive.getMediaItemAt(it) }
@@ -473,7 +475,7 @@ class PlaybackService : MediaLibraryService() {
         newActive.addListener(playbackListener)
 
         val fader = newCrossfade()
-        session?.player = SessionPlayer(newActive, fader)
+        session?.player = SessionPlayer(newActive, fader, softFade)
         applyOutputRoute()
         if (items.isNotEmpty()) newActive.prepare()
         newActive.playWhenReady = playWhenReady
@@ -507,7 +509,7 @@ class PlaybackService : MediaLibraryService() {
         BitPerfectOutput.watch(this)
         // Unplugging the DAC direct USB plays to pauses, as unplugged headphones
         // do; Android can't say "becoming noisy" for a DAC it wasn't driving.
-        BitPerfectOutput.onDirectDacLost = { scope.launch { session?.player?.pause() } }
+        BitPerfectOutput.onDirectDacLost = { scope.launch { player.pause() } }
         scope.launch {
             var available = false
             DacVolume.level.collect { level ->
@@ -564,7 +566,7 @@ class PlaybackService : MediaLibraryService() {
         player = incoming
         spare = outgoing
         incoming.addListener(playbackListener)
-        crossfade?.let { session?.player = SessionPlayer(incoming, it) }
+        crossfade?.let { session?.player = SessionPlayer(incoming, it, softFade) }
         playbackListener.onMediaItemTransition(incoming.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
         playbackListener.onIsPlayingChanged(incoming.isPlaying)
     }
@@ -574,7 +576,11 @@ class PlaybackService : MediaLibraryService() {
      * session's player, with every user skip or jump first ending any crossfade in
      * progress — a manual skip never crossfades (BitChord's SessionPlayer).
      */
-    private class SessionPlayer(player: Player, private val crossfade: CrossfadeController) : ForwardingPlayer(player) {
+    private class SessionPlayer(
+        player: Player,
+        private val crossfade: CrossfadeController,
+        private val fade: SoftFade,
+    ) : ForwardingPlayer(player) {
         private val listeners = java.util.concurrent.CopyOnWriteArraySet<Player.Listener>()
 
         override fun addListener(listener: Player.Listener) {
@@ -671,29 +677,43 @@ class PlaybackService : MediaLibraryService() {
 
         override fun getShuffleModeEnabled(): Boolean = QueueShuffle.enabled.value
 
+        override fun play() {
+            fade.play(wrappedPlayer) { super.play() }
+        }
+
+        override fun pause() {
+            fade.pause(wrappedPlayer) { super.pause() }
+        }
+
+        override fun setPlayWhenReady(playWhenReady: Boolean) {
+            if (playWhenReady) play() else pause()
+        }
+
         override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
             crossfade.onSkipRequested()
-            super.seekTo(mediaItemIndex, positionMs)
+            // A seek inside the song (the seek bar) is no skip: no fade.
+            if (mediaItemIndex == currentMediaItemIndex) return super.seekTo(mediaItemIndex, positionMs)
+            fade.skip(wrappedPlayer) { super.seekTo(mediaItemIndex, positionMs) }
         }
 
         override fun seekToPreviousMediaItem() {
             crossfade.onSkipRequested()
-            super.seekToPreviousMediaItem()
+            fade.skip(wrappedPlayer) { super.seekToPreviousMediaItem() }
         }
 
         override fun seekToPrevious() {
             crossfade.onSkipRequested()
-            super.seekToPrevious()
+            fade.skip(wrappedPlayer) { super.seekToPrevious() }
         }
 
         override fun seekToNextMediaItem() {
             crossfade.onSkipRequested()
-            super.seekToNextMediaItem()
+            fade.skip(wrappedPlayer) { super.seekToNextMediaItem() }
         }
 
         override fun seekToNext() {
             crossfade.onSkipRequested()
-            super.seekToNext()
+            fade.skip(wrappedPlayer) { super.seekToNext() }
         }
     }
 
@@ -887,7 +907,9 @@ class PlaybackService : MediaLibraryService() {
         player?.let { QueueStore.save(this, it) }
         // "Stop music on close from recents", or nothing is playing anyway.
         if (player == null || Prefs.stopOnClose.value || !player.playWhenReady || player.mediaItemCount == 0) {
-            player?.pause()
+            // Straight to the player: closing doesn't wait for a fade.
+            softFade.release()
+            if (this::player.isInitialized) this.player.pause()
             stopSelf()
         }
     }
@@ -927,6 +949,7 @@ class PlaybackService : MediaLibraryService() {
         audioManager?.unregisterAudioDeviceCallback(outputDeviceCallback)
         UsbDirectDevices.onChanged = null
         BitPerfectOutput.onDirectDacLost = null
+        softFade.release()
         crossfade?.release()
         crossfade = null
         scrobbler?.destroy()
