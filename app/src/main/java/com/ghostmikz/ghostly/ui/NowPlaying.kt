@@ -109,6 +109,8 @@ fun NowPlayingScreen(
     sheetOffsetPx: () -> Float = { 0f },
     /** How far the sheet travels from fully open to closed, in pixels. */
     travelPx: () -> Float = { 1f },
+    /** Whether the cover is on screen to fly onto the mini player's (not under the Vinyl or Poster look). */
+    onCoverShown: (Boolean) -> Unit = {},
 ) {
     val song = state.current
     // Read only through derivedStateOf, so the position's ticks don't redraw the player.
@@ -155,7 +157,12 @@ fun NowPlayingScreen(
     // "Full-screen cover art", as BitChord's full-bleed artwork: a phone idiom, so
     // the portrait player only. See the banner in [cover].
     // Not with the lyrics open: then the cover is the header's thumbnail.
-    val banner = fullCover && !sideways && !lyricsOpen
+    // ReChord's Vinyl and Poster layouts, in portrait with the lyrics closed; the cover otherwise.
+    val skinPref by Prefs.playerSkin.state.collectAsState()
+    val skin = if (sideways || lyricsOpen) com.ghostmikz.ghostly.data.PlayerSkin.COVER else skinPref
+    val banner = fullCover && !sideways && !lyricsOpen && skin == com.ghostmikz.ghostly.data.PlayerSkin.COVER
+    val coverShown = skin == com.ghostmikz.ghostly.data.PlayerSkin.COVER
+    SideEffect { onCoverShown(coverShown) }
     // Apple-style: the cover sits a bit smaller while paused.
     // BitChord's artScale: down to 86% on a low, slow spring. A banner has no
     // sleeve to shrink, so it stays put.
@@ -208,7 +215,7 @@ fun NowPlayingScreen(
             .onGloballyPositioned { playerCoords = it }.then(dragModifier),
     ) {
         // "Disable blend effects" leaves the plain dark player.
-        if (!noBlend) Box(fadeRest) { ArtworkMeshBackdrop(mesh, seam = { with(density) { seamPx.toDp() } }) }
+        if (!noBlend) Box(fadeRest) { ArtworkMeshBackdrop(mesh, seam = { if (skin != com.ghostmikz.ghostly.data.PlayerSkin.COVER) 0.dp else with(density) { seamPx.toDp() } }) }
 
         // The visualizer behind the bottom buttons: edge to edge and down to the bottom
         // of the screen in portrait, just around the buttons in the landscape column.
@@ -434,7 +441,7 @@ fun NowPlayingScreen(
                 },
                 queuePane = {
                     if (lyricsOpen) {
-                        LyricsPane(lyrics, song?.id, vm, state.isPlaying, Modifier.fillMaxSize().padding(top = 8.dp))
+                        LyricsPane(lyrics, song, vm, state.isPlaying, Modifier.fillMaxSize().padding(top = 8.dp))
                     } else {
                         PlayerQueue(state, vm, Modifier.fillMaxSize().padding(top = 8.dp), padding = 0.dp)
                     }
@@ -468,10 +475,48 @@ fun NowPlayingScreen(
                         Text(song?.artist ?: "", color = Dim, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                LyricsPane(lyrics, song?.id, vm, state.isPlaying, fadeRest.weight(1f).fillMaxWidth().padding(horizontal = 28.dp))
+                LyricsPane(lyrics, song, vm, state.isPlaying, fadeRest.weight(1f).fillMaxWidth().padding(horizontal = 28.dp))
                 Column(fadeRest.padding(horizontal = 28.dp)) {
                     SeekBar(state, position, vm, if (nerdStats) song else null)
                     transportRow(true)
+                    bottomRow()
+                }
+            } else {
+            if (skin != com.ghostmikz.ghostly.data.PlayerSkin.COVER) {
+                // The poster runs up behind the header to the top of the screen, as ReChord's does,
+                // with a dark fade under the status bar; the record keeps to its own slot.
+                val poster = skin == com.ghostmikz.ghostly.data.PlayerSkin.POSTER
+                var skinTopPx by remember { mutableFloatStateOf(0f) }
+                SkinPlayer(
+                    skin, art, song, state, position, vm, lyrics,
+                    fadeRest.weight(1f).fillMaxWidth()
+                        .onGloballyPositioned { c ->
+                            playerCoords?.takeIf { it.isAttached && c.isAttached }?.let { skinTopPx = it.localPositionOf(c, Offset.Zero).y }
+                        }
+                        .then(
+                            if (!poster) Modifier else Modifier
+                                .layout { measurable, constraints ->
+                                    val bleed = skinTopPx.roundToInt().coerceAtLeast(0)
+                                    val placeable = measurable.measure(
+                                        constraints.copy(minHeight = constraints.minHeight + bleed, maxHeight = constraints.maxHeight + bleed),
+                                    )
+                                    layout(placeable.width, constraints.maxHeight) { placeable.place(0, -bleed) }
+                                }
+                                .drawWithContent {
+                                    drawContent()
+                                    drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent), endY = 120.dp.toPx()))
+                                },
+                        ),
+                ) { lyricsOpen = true }
+                Column(fadeRest.padding(horizontal = 28.dp)) {
+                    credits()
+                    // The Poster's seek bar is the curve along its cover; the record keeps the plain one too.
+                    if (skin == com.ghostmikz.ghostly.data.PlayerSkin.VINYL) {
+                        Spacer(Modifier.height(14.dp))
+                        SeekBar(state, position, vm, if (nerdStats) song else null)
+                    }
+                    transportRow(skin == com.ghostmikz.ghostly.data.PlayerSkin.POSTER)
+                    if (!hideVolume) VolumeBar()
                     bottomRow()
                 }
             } else {
@@ -512,6 +557,7 @@ fun NowPlayingScreen(
                 bottomRow()
             }
             }
+            }
         }
     }
 
@@ -538,19 +584,83 @@ private fun smootherStep(t: Float): Float {
     return x * x * x * (x * (x * 6f - 15f) + 10f)
 }
 
-/** BitChord's synced lyrics panel for the playing song; a tap on a line seeks to it. */
+/**
+ * The Vinyl or Poster skin where the cover would be (ReChord). Both seek by dragging:
+ * the record's arm, or the poster's curved edge. The colour comes off the cover.
+ */
 @Composable
-private fun LyricsPane(lines: List<com.ghostmikz.ghostly.lyrics.LyricLine>?, songId: Long?, vm: PlayerViewModel, isPlaying: Boolean, modifier: Modifier) {
-    com.ghostmikz.ghostly.ui.lyrics.SyncedLyricsPanel(
-        lines = lines.orEmpty(),
-        trackKey = songId?.toString() ?: "",
-        position = vm.playhead,
-        looking = lines == null,
-        isPlaying = isPlaying,
-        onSeekToLine = { vm.seekTo(it) },
-        modifier = modifier,
-    )
+private fun SkinPlayer(
+    skin: com.ghostmikz.ghostly.data.PlayerSkin,
+    art: android.graphics.Bitmap?,
+    song: com.ghostmikz.ghostly.data.Song?,
+    state: PlayerState,
+    position: State<Long>,
+    vm: PlayerViewModel,
+    lyrics: List<com.ghostmikz.ghostly.lyrics.LyricLine>?,
+    modifier: Modifier,
+    onOpenLyrics: () -> Unit,
+) {
+    val duration = state.durationMs
+    var scrub by remember { mutableStateOf<Float?>(null) }
+    val seek = remember(duration) {
+        com.ghostmikz.ghostly.ui.skins.SkinSeek(
+            shown = { scrub ?: if (duration > 0L) position.value.toFloat() / duration else 0f },
+            durationMs = duration,
+            onScrub = { scrub = it },
+            onFinish = { scrub?.let { vm.seekTo((it * duration).toLong()) }; scrub = null },
+            onCancel = { scrub = null },
+        )
+    }
+    // The cover's main colour, worked out off the main thread; grey with no cover (ReChord's fallback).
+    val accent by produceState(SKIN_GREY, art) {
+        val bitmap = art ?: run { value = SKIN_GREY; return@produceState }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.ghostmikz.ghostly.ui.replay.paletteOf(bitmap).firstOrNull()?.let { Color(it) } ?: SKIN_GREY
+        }
+    }
+    val key = song?.id?.toString() ?: ""
+    when (skin) {
+        com.ghostmikz.ghostly.data.PlayerSkin.VINYL ->
+            com.ghostmikz.ghostly.ui.skins.VinylStage(art, accent, state.isPlaying, key, seek, modifier)
+        com.ghostmikz.ghostly.data.PlayerSkin.POSTER ->
+            com.ghostmikz.ghostly.ui.skins.PosterStage(
+                art, accent, state.isPlaying, key, seek, lyrics, vm.playhead, song?.title ?: "", onOpenLyrics, modifier,
+            )
+        com.ghostmikz.ghostly.data.PlayerSkin.COVER -> Unit
+    }
 }
+
+/**
+ * BitChord's synced lyrics panel for the playing song; a tap on a line seeks to it.
+ * Holding a line starts ReChord's pick mode: tap more lines, then Share makes a card.
+ */
+@Composable
+private fun LyricsPane(lines: List<com.ghostmikz.ghostly.lyrics.LyricLine>?, song: com.ghostmikz.ghostly.data.Song?, vm: PlayerViewModel, isPlaying: Boolean, modifier: Modifier) {
+    // The song is kept with its lines: the next track can start while the sheet is open.
+    var card by remember { mutableStateOf<Pair<com.ghostmikz.ghostly.data.Song, List<com.ghostmikz.ghostly.ui.lyrics.ShareLine>>?>(null) }
+    val picker = com.ghostmikz.ghostly.ui.lyrics.rememberLyricsPicker(song?.id, lines) { picked -> song?.let { card = it to picked } }
+    androidx.activity.compose.BackHandler(enabled = picker.picking) { picker.cancel() }
+    Box(modifier) {
+        com.ghostmikz.ghostly.ui.lyrics.SyncedLyricsPanel(
+            lines = lines.orEmpty(),
+            trackKey = song?.id?.toString() ?: "",
+            position = vm.playhead,
+            looking = lines == null,
+            isPlaying = isPlaying,
+            onSeekToLine = { vm.seekTo(it) },
+            picker = picker.takeIf { song != null },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (picker.picking) {
+            com.ghostmikz.ghostly.ui.lyrics.LyricsPickBar(picker, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+        }
+    }
+    card?.let { (cardSong, picked) ->
+        com.ghostmikz.ghostly.ui.lyrics.LyricsShareSheet(cardSong, picked) { card = null }
+    }
+}
+
+private val SKIN_GREY = Color(0xFF3E4147)
 
 /** Same actions, but anything that leaves the player first closes it. */
 private fun LibraryActions.copyClosing(close: () -> Unit) = copy(

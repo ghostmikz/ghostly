@@ -355,15 +355,6 @@ internal fun scrollLead(lines: List<LyricLine>, positionMs: Long): Long {
  */
 internal val CONTROLS_SCROLL_SLOP = 20.dp
 
-internal sealed interface LyricsTranslationUiState {
-    data object Idle : LyricsTranslationUiState
-    data object Loading : LyricsTranslationUiState
-    data class Ready(val lines: List<LyricLine>) : LyricsTranslationUiState
-    data object SameLanguage : LyricsTranslationUiState
-}
-
-internal enum class LyricsDisplayMode { Original, Romanized, Translated }
-
 internal const val PARTICLES_PER_VOICE = 18
 
 internal data class TranslationParticle(

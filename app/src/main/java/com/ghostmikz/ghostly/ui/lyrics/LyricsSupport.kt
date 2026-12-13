@@ -1,10 +1,8 @@
 // What BitChord's lyrics panel reads from the rest of its player, answered for
-// Ghostly: its settings, the Android halves of BitChord's platform helpers, and
-// the online translation and romanization, which a local player doesn't have.
+// Ghostly: its settings and the Android halves of BitChord's platform helpers.
 package com.ghostmikz.ghostly.ui.lyrics
 
 import android.os.Build
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -13,8 +11,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ghostmikz.ghostly.data.Prefs
-import com.ghostmikz.ghostly.lyrics.LyricLine
-import com.ghostmikz.ghostly.ui.QueueNotice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -29,41 +25,11 @@ internal object PlayerSettings {
     /** BitChord blurs the lines away from the sung one; on unless blur is reduced. */
     val lyricsBlur: StateFlow<Boolean> = MutableStateFlow(true)
     val reduceAnimation: StateFlow<Boolean> get() = Prefs.reduceAnimation.state
-    /** Blank follows the app's language; translation is unavailable in Ghostly anyway. */
-    val translationLanguage: StateFlow<String> = MutableStateFlow("")
-}
-
-sealed interface LyricsTranslationResult {
-    data class Translated(val lines: List<LyricLine>) : LyricsTranslationResult
-    data class SameLanguage(val language: String?) : LyricsTranslationResult
-    data object Unavailable : LyricsTranslationResult
-}
-
-sealed interface LyricsRomanizationResult {
-    data class Romanized(val lines: List<LyricLine>) : LyricsRomanizationResult
-    data object AlreadyRomanized : LyricsRomanizationResult
-    data object Unavailable : LyricsRomanizationResult
-}
-
-/** BitChord's PlayerPlatform.host: messages go to Ghostly's queue notice; translating needs a server Ghostly doesn't use. */
-internal object PlayerPlatform {
-    object host {
-        fun showMessage(message: String) = QueueNotice.show(message)
-        @Suppress("UNUSED_PARAMETER")
-        suspend fun translateLyrics(trackId: String, lines: List<LyricLine>, targetLanguageTag: String): LyricsTranslationResult =
-            LyricsTranslationResult.Unavailable
-        @Suppress("UNUSED_PARAMETER")
-        suspend fun romanizeLyrics(trackId: String, lines: List<LyricLine>, targetLanguageTag: String): LyricsRomanizationResult =
-            LyricsRomanizationResult.Unavailable
-    }
 }
 
 // RenderEffect, API 31+; `Modifier.blur` is a no-op below it.
 internal val renderEffectBlurSupported: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-@Composable
-internal fun appLanguageTag(): String = androidx.compose.ui.platform.LocalConfiguration.current.locales.get(0).toLanguageTag()
 
 internal fun DrawScope.clipShiftedDown(left: Float, top: Float, right: Float, bottom: Float, dy: Float, block: DrawScope.() -> Unit) {
     clipRect(left = left, top = top, right = right, bottom = bottom) { translate(top = dy) { block() } }

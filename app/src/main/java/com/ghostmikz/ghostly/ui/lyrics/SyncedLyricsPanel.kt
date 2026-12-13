@@ -19,6 +19,8 @@ fun SyncedLyricsPanel(
     onSeekToLine: (Long) -> Unit,
     /** See [LyricsPanel]'s own: the sung line held mid-panel, not at its top. */
     centerFocus: Boolean = false,
+    /** Lines chosen for a share card (ReChord's pick mode); null turns picking off. */
+    picker: LyricsPicker? = null,
     modifier: Modifier = Modifier,
 ) {
     LyricsPanel(
@@ -32,6 +34,11 @@ fun SyncedLyricsPanel(
         onRevealControls = {},
         onHideControls = {},
         centerFocus = centerFocus,
+        canPick = picker != null,
+        picking = picker?.picking == true,
+        picked = picker?.picks.orEmpty(),
+        onPickLine = { picker?.pick(it) },
+        onTogglePick = { picker?.toggle(it) },
         modifier = modifier,
     )
 }

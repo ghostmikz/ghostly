@@ -204,6 +204,8 @@ object Prefs {
     val noBlend = BoolPref("no_blend", false)
     val fullCover = BoolPref("full_cover", false)
     val fullAlbumCover = BoolPref("full_album_cover", false)
+    /** Album and artist pages stand on their cover's colours (ReChord's detail mesh). */
+    val pageMesh = BoolPref("page_mesh", true)
     val liquidGlass = BoolPref("liquid_glass", false)
     val glassPerformance = BoolPref("glass_performance", false)
     // Local music
@@ -221,13 +223,19 @@ object Prefs {
     val visualizerBlur = IntPref("visualizer_blur", 0)
     val nerdStats = BoolPref("nerd_stats", false)
     val keepScreenOn = EnumPref("keep_screen_on", KeepScreenOn.OFF, KeepScreenOn.entries)
+    /** The player's look (ReChord's Now Playing layouts): the cover, a record, or a poster. */
+    val playerSkin = EnumPref("player_skin", PlayerSkin.COVER, PlayerSkin.entries)
+    val vinylColor = EnumPref("vinyl_color", com.ghostmikz.ghostly.ui.skins.VinylColorMode.BLACK, com.ghostmikz.ghostly.ui.skins.VinylColorMode.entries)
+    val vinylFinish = EnumPref("vinyl_finish", com.ghostmikz.ghostly.ui.skins.VinylFinish.PLAIN, com.ghostmikz.ghostly.ui.skins.VinylFinish.entries)
+    /** The Poster skin's bars along the cover's curved edge. */
+    val posterVisualizer = BoolPref("poster_visualizer", true)
 
     private val all = listOf(
-        lastfmEnabled, scrobbleOn, nowPlayingOn, lastfmPrimaryArtistOnly, skipSilenceOn, reduceAnimation, reduceBlur, noBlend, fullCover, fullAlbumCover,
+        lastfmEnabled, scrobbleOn, nowPlayingOn, lastfmPrimaryArtistOnly, skipSilenceOn, reduceAnimation, reduceBlur, noBlend, fullCover, fullAlbumCover, pageMesh, posterVisualizer,
         liquidGlass, glassPerformance, filterNonMusic, swipePlayNext, stopOnClose, hideVolume, hideStatusBar, queueHistory, hideSongStatus, nerdStats,
         preferUsbDac, usbAllowFixedVolume, convertForLimitedDac,
     )
-    private val choices = listOf(outputPcmMode, bitPerfectMode, visualizer, keepScreenOn)
+    private val choices = listOf(outputPcmMode, bitPerfectMode, visualizer, keepScreenOn, playerSkin, vinylColor, vinylFinish)
     private val choiceKeys get() = choices.map { it.key }.toSet()
 
     private val numbers = listOf(scrobbleMinDuration, scrobbleDelaySeconds, crossfadeSeconds, visualizerBlur, fadeMs)
@@ -370,4 +378,6 @@ object Prefs {
 enum class VisualizerStyle(val label: String) { OFF("Off"), BARS("Bars"), WAVE("Wave"), GLOW("Glow") }
 
 /** When Ghostly keeps the screen from turning off. */
+enum class PlayerSkin(val label: String) { COVER("Cover"), VINYL("Vinyl"), POSTER("Poster") }
+
 enum class KeepScreenOn(val label: String) { OFF("Off"), PLAYER("Player"), ALWAYS("Always") }

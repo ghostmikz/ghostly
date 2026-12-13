@@ -334,6 +334,9 @@ private fun Main(vm: PlayerViewModel) {
     val sheet = remember { Animatable(if (playerOpen) 0f else 1f) }
     // Where the mini player's cover is, for the player's cover to fly to and from (BitChord's PlayerDock).
     var miniArtCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    // Whether the player shows a cover that flies down onto the mini player's; the
+    // Vinyl and Poster looks don't, so the mini cover must stay put for them.
+    var playerCoverFlies by remember { mutableStateOf(Prefs.playerSkin.value == com.ghostmikz.ghostly.data.PlayerSkin.COVER) }
     fun settle(open: Boolean, velocity: Float = 0f) {
         playerOpen = open
         scope.launch { sheet.animateTo(if (open) 0f else 1f, ghostSpring(motion, 1f, 195f), initialVelocity = velocity) }
@@ -606,7 +609,7 @@ private fun Main(vm: PlayerViewModel) {
                 QueueNoticeHost()
                 MiniPlayer(state, vm, onOpen = { settle(true) }, modifier = Modifier.padding(horizontal = 19.dp),
                     sidePadding = 0.dp, dragModifier = drag,
-                    onArtPlaced = { miniArtCoords = it }, hideArt = { sheet.value < 1f })
+                    onArtPlaced = { miniArtCoords = it }, hideArt = { sheet.value < 1f && playerCoverFlies })
                 if (state.current != null) Spacer(Modifier.height(8.dp))
                 FloatingTabBar(TABS, selected = tab, onSelect = { i -> stack.clear(); tab = i },
                     modifier = Modifier.padding(horizontal = 19.dp))
@@ -633,7 +636,7 @@ private fun Main(vm: PlayerViewModel) {
                         Column(Modifier.fillMaxWidth()) {
                             MiniPlayer(state, vm, onOpen = { settle(true) }, modifier = Modifier.padding(horizontal = 18.dp).then(mini),
                                 sidePadding = 0.dp, dragModifier = drag,
-                    onArtPlaced = { miniArtCoords = it }, hideArt = { sheet.value < 1f })
+                    onArtPlaced = { miniArtCoords = it }, hideArt = { sheet.value < 1f && playerCoverFlies })
                             if (state.current != null) Spacer(Modifier.height(10.dp))
                             GlassTabBar(TABS, selected = tab, onSelect = { i -> stack.clear(); tab = i },
                                 modifier = Modifier.padding(horizontal = 18.dp).then(bar))
@@ -644,7 +647,7 @@ private fun Main(vm: PlayerViewModel) {
                             Spacer(Modifier.width(10.dp))
                             MiniPlayer(state, vm, onOpen = { settle(true) }, modifier = Modifier.weight(1f).then(mini),
                                 sidePadding = 0.dp, dragModifier = drag,
-                    onArtPlaced = { miniArtCoords = it }, hideArt = { sheet.value < 1f })
+                    onArtPlaced = { miniArtCoords = it }, hideArt = { sheet.value < 1f && playerCoverFlies })
                         }
                     }
                 }
@@ -672,6 +675,7 @@ private fun Main(vm: PlayerViewModel) {
                         miniArt = { if (motion) miniArtCoords?.takeIf { it.isAttached }?.boundsInRoot() else null },
                         sheetOffsetPx = { sheet.value * screenH },
                         travelPx = { screenH },
+                        onCoverShown = { playerCoverFlies = it },
                     )
                 }
             }

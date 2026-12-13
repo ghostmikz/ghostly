@@ -24,6 +24,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -181,7 +182,7 @@ private fun MainPage(songCount: Int, open: (Page) -> Unit) {
     val entries = listOf(
         Entry(Icons.Outlined.Person, "Account & integrations", "last.fm lastfm scrobble scrobbling now playing sign in account", Page.Account),
         Entry(Icons.Outlined.PlayCircle, "Playback", "skip silence equalizer eq bass audio crossfade fade pause play output precision pcm bit depth float 16-bit 32-bit sample rate usb dac bit-perfect bitperfect exclusive hi-res volume convert", Page.Playback),
-        Entry(Icons.Outlined.Brush, "Appearance", "liquid glass glass performance theme keep screen on awake visualizer spectrum bars wave glow dark mode light mode system reduce animation blur blend colors full-screen cover art album", Page.Appearance),
+        Entry(Icons.Outlined.Brush, "Appearance", "liquid glass glass performance theme keep screen on awake visualizer spectrum bars wave glow dark mode light mode system reduce animation blur blend colors full-screen cover art album page background mesh player look skin vinyl record poster", Page.Appearance),
         Entry(Icons.Outlined.LibraryMusic, "Local Music", "rescan scan library songs folders filter non-music recordings wav lyrics lrc duplicates copies hidden hide", Page.Local),
         Entry(Icons.Outlined.Storage, "Storage", "clear image cache artwork space", Page.Storage),
         Entry(Icons.Outlined.Inventory2, "Your data", "clear history liked favorites export import backup json", Page.Data),
@@ -382,6 +383,8 @@ private fun AppearancePage() {
         }
     }
     Spacer(Modifier.height(20.dp))
+    PlayerLookCard()
+    Spacer(Modifier.height(20.dp))
     val keepOn by Prefs.keepScreenOn.state.collectAsState()
     Card {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -424,7 +427,78 @@ private fun AppearancePage() {
     Label("Covers")
     Card {
         PrefRow(Icons.Outlined.Fullscreen, "Full-screen cover art", "Runs the cover to the edges of the player instead of a square sleeve", Prefs.fullCover)
-        PrefRow(Icons.Outlined.Album, "Full-screen album cover", "Runs album covers to the edges of the page instead of a framed sleeve", Prefs.fullAlbumCover, last = true)
+        PrefRow(Icons.Outlined.Album, "Full-screen album cover", "Runs album covers to the edges of the page instead of a framed sleeve", Prefs.fullAlbumCover)
+        PrefRow(Icons.Outlined.Gradient, "Cover colours on pages", "Album and artist pages take their colours from the cover (dark theme)", Prefs.pageMesh, last = true)
+    }
+}
+
+/**
+ * ReChord's Now Playing layouts: the cover, a spinning record, or a poster. The
+ * record gets its colour and one of sixteen finishes; the poster, its bars.
+ */
+@Composable
+private fun PlayerLookCard() {
+    val skin by Prefs.playerSkin.state.collectAsState()
+    Card {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Album, null, tint = GhostlyColors.Text, modifier = Modifier.size(26.dp))
+            Column(Modifier.padding(start = 18.dp)) {
+                Text("Player look", color = GhostlyColors.Text, fontSize = 18.sp)
+                Text(
+                    when (skin) {
+                        com.ghostmikz.ghostly.data.PlayerSkin.COVER -> "The cover, as a square sleeve"
+                        com.ghostmikz.ghostly.data.PlayerSkin.VINYL -> "A spinning record; drag the arm to seek"
+                        com.ghostmikz.ghostly.data.PlayerSkin.POSTER -> "A big cover with the sung line under it; drag its edge to seek"
+                    },
+                    color = GhostlyColors.TextSecondary, fontSize = 14.sp,
+                )
+            }
+        }
+        SegmentedTabs(
+            com.ghostmikz.ghostly.data.PlayerSkin.entries.map { it.label },
+            skin.ordinal, { Prefs.playerSkin.set(com.ghostmikz.ghostly.data.PlayerSkin.entries[it]) },
+            Modifier.padding(bottom = 16.dp), container = GhostlyColors.CardHigh,
+        )
+        when (skin) {
+            com.ghostmikz.ghostly.data.PlayerSkin.VINYL -> VinylLook()
+            com.ghostmikz.ghostly.data.PlayerSkin.POSTER ->
+                PrefRow(Icons.Outlined.GraphicEq, "Visualizer on the edge", "Bars along the cover's curved edge", Prefs.posterVisualizer, last = true)
+            com.ghostmikz.ghostly.data.PlayerSkin.COVER -> Unit
+        }
+    }
+}
+
+@Composable
+private fun VinylLook() {
+    val colorMode by Prefs.vinylColor.state.collectAsState()
+    val finish by Prefs.vinylFinish.state.collectAsState()
+    // Black or the cover's colour; ReChord's custom colour needs a colour picker Ghostly doesn't have.
+    val modes = listOf(com.ghostmikz.ghostly.ui.skins.VinylColorMode.BLACK, com.ghostmikz.ghostly.ui.skins.VinylColorMode.ALBUM)
+    Text("Record colour", color = GhostlyColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(start = 20.dp, bottom = 8.dp))
+    SegmentedTabs(
+        modes.map { it.label }, modes.indexOf(colorMode).coerceAtLeast(0), { Prefs.vinylColor.set(modes[it]) },
+        Modifier.padding(bottom = 16.dp), container = GhostlyColors.CardHigh,
+    )
+    Text("Finish: ${finish.label}", color = GhostlyColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(start = 20.dp, bottom = 10.dp))
+    // A swatch per finish in the colour the record would have (a warm grey stands in for a cover).
+    androidx.compose.foundation.lazy.LazyRow(
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(bottom = 18.dp),
+    ) {
+        items(com.ghostmikz.ghostly.ui.skins.VinylFinish.entries.size) { i ->
+            val f = com.ghostmikz.ghostly.ui.skins.VinylFinish.entries[i]
+            val picked = f == finish
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
+                com.ghostmikz.ghostly.ui.skins.VinylFinishSwatch(
+                    com.ghostmikz.ghostly.ui.skins.VinylAppearance(colorMode, f), Color(0xFF8A6E5A), null,
+                    Modifier.size(56.dp)
+                        .then(Modifier.border(if (picked) 2.dp else 0.dp, if (picked) Color.White else Color.Transparent, CircleShape))
+                        .clip(CircleShape)
+                        .clickable { Prefs.vinylFinish.set(f) },
+                )
+            }
+        }
     }
 }
 

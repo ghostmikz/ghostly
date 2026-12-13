@@ -46,6 +46,7 @@ Needs Android 8.0 or newer.
 - Shuffle, repeat, queue with drag to reorder, "Play next", swipe the player or mini player to change songs
 - Crossfade between songs (0 to 12 seconds), a soft fade on play, pause and skip, skip silence, sleep timer (after this song, presets or a custom time)
 - Synced lyrics, from tags inside the file or `.lrc` files in a folder you pick
+- Hold a lyric line to pick lines and share them as a picture
 - Audio visualizer behind the player buttons: Bars, Wave or Glow, with an optional blur
 - Opens the phone's built-in equalizer
 
@@ -59,6 +60,8 @@ Needs Android 8.0 or newer.
 
 **Look and feel**
 - Floating tab bar and mini player, and a player that takes its colours from the album cover
+- Three player looks: the cover, a spinning record with an arm you drag to seek (16 record finishes), or a big poster with the sung line under it and the seek bar along its curved edge
+- Album and artist pages take their colours from the cover
 - Light and dark themes, optional Liquid Glass tab bar (Android 12+), landscape layout
 - Keep the screen on while the player is open, or always
 - Listen Now: shelves built from your own listening (recently played, most played, recently added)
@@ -105,6 +108,9 @@ Get the Last.fm key at https://www.last.fm/api/account/create (leave them empty 
 
 GPLv3. The design, icons, Replay, widgets, sleep timer, playlists and Last.fm client are
 adapted from [BitChord](https://github.com/kushagrasinghx/BitChord) (GPLv3).
+Lyric share cards, the cover colours on album and artist pages, and the Vinyl and Poster player
+looks come from [ReChord](https://github.com/dabestakoh/ReChord) (GPLv3), a BitChord fork; ReChord
+credits [Mochy Music](https://github.com/realidkroo/Mochy-Music) (GPLv3) for the Vinyl and Poster ideas.
 Liquid Glass uses [Kyant0/backdrop](https://github.com/Kyant0/backdrop) (Apache License 2.0),
 included in `app/src/main/java/com/ghostmikz/ghostly/ui/backdrop`.
 Font: [Inter](https://rsms.me/inter/) (SIL Open Font License).

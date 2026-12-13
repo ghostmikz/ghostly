@@ -270,6 +270,8 @@ fun CollectionScreen(
     numbered: Boolean = false,
     emptyText: String = "Nothing here yet.",
     extra: (@Composable () -> Unit)? = null,
+    /** Whose cover colours the page stands on (album and artist pages); null for none. */
+    meshSong: Song? = null,
 ) {
     // BitChord's detail-page tools: search this list, and sort its tracks.
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -286,7 +288,19 @@ fun CollectionScreen(
         )
     }
     if (songs.isNotEmpty()) PageActionsFor(pageActions)
+    val meshOn by Prefs.pageMesh.state.collectAsState()
+    val noBlend by Prefs.noBlend.state.collectAsState()
+    val basePalette = LocalPalette.current
+    // Dark theme only: the page's text and bars are the light-on-dark kind.
+    val meshShown = meshSong != null && meshOn && !noBlend && basePalette.isDark
+    val pagePalette = remember(basePalette, meshShown) {
+        // Grey text sinks into a pale cover's colours; a soft white stays readable on any of them.
+        if (meshShown) basePalette.copy(textSecondary = Color.White.copy(alpha = 0.72f), divider = Color.White.copy(alpha = 0.14f))
+        else basePalette
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides pagePalette) {
     Box(Modifier.fillMaxSize()) {
+    if (meshShown && meshSong != null) PageMeshBackdrop(meshSong, Modifier.matchParentSize())
     // Where the sort menu drops from: under the sort button in the top bar.
     // Pages run behind the status bar now, so the menu clears it as the buttons do.
     Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 60.dp, end = 76.dp)) {
@@ -351,6 +365,7 @@ fun CollectionScreen(
     LocateTargetFor(listState, playingRow.takeUnless { selection.active })
     SelectionBar(selection, shown, actions, bottomPad)
     }
+    }
 }
 
 /** Extra room under a list while the selection bar covers its end. */
@@ -370,7 +385,7 @@ fun AlbumPage(album: Album, currentId: Long?, actions: LibraryActions, bottomPad
         album.title,
         album.artist + if (album.year > 0) "  ·  ${album.year}" else "",
         { m, c -> AlbumArt(album.songs.first(), m, corner = c, px = 900) },
-        album.songs, currentId, actions, bottomPad, numbered = true,
+        album.songs, currentId, actions, bottomPad, numbered = true, meshSong = album.songs.first(),
     )
 }
 
@@ -379,7 +394,7 @@ fun ArtistPage(artist: Artist, currentId: Long?, actions: LibraryActions, bottom
     CollectionScreen(
         artist.name, "Artist",
         { m, c -> AlbumArt(artist.songs.first(), m, corner = if (c > 0.dp) 400.dp else 0.dp, px = 900) },
-        artist.songs, currentId, actions, bottomPad,
+        artist.songs, currentId, actions, bottomPad, meshSong = artist.songs.first(),
         extra = {
             if (artist.albums.size > 1 || artist.albums.firstOrNull()?.title != "Unknown album") {
                 Column(Modifier.fillMaxWidth()) {
@@ -446,3 +461,26 @@ fun formatShort(ms: Long): String {
 }
 
 fun countText(n: Int, word: String) = "$n $word" + if (n == 1) "" else "s"
+
+/**
+ * ReChord's DetailMeshBackdrop: the cover's colours as the player's still mesh,
+ * behind the whole page, darkened a little so white text stays readable on a
+ * pale cover.
+ */
+@Composable
+private fun PageMeshBackdrop(song: Song, modifier: Modifier) {
+    val art = rememberArt(song, 192)
+    val mesh = rememberArtworkMesh(song.albumId, art)
+    Box(modifier) {
+        ArtworkMeshBackdrop(mesh, Modifier.matchParentSize(), fallback = GhostlyColors.Background)
+        Box(
+            Modifier.matchParentSize().background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.24f),
+                    0.45f to Color.Black.copy(alpha = 0.32f),
+                    1f to Color.Black.copy(alpha = 0.45f),
+                ),
+            ),
+        )
+    }
+}

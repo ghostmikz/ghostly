@@ -798,14 +798,14 @@ internal fun LyricsPanel(
                     .then(
                         if (canPick) {
                             Modifier.combinedClickable(
-                                enabled = picking || isSynced,
                                 interactionSource = interaction,
-                                indication = LocalIndication.current,
+                                // No ripple on an unsynced line a tap does nothing to.
+                                indication = if (picking || isSynced) LocalIndication.current else null,
                                 onLongClick = { onPickLine(index) },
                                 onClick = {
                                     if (picking) {
                                         onTogglePick(index)
-                                    } else {
+                                    } else if (isSynced) {
                                         onSeekToLine(line.timeMs)
                                     }
                                 },

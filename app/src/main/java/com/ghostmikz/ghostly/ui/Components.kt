@@ -235,16 +235,22 @@ fun SongRow(
         }
         false
     })
+    // Only solid while it is being dragged, so a page's colour backdrop shows through a still row.
+    val dragging = state.dismissDirection != SwipeToDismissBoxValue.Settled
     SwipeToDismissBox(
         state, enableDismissFromEndToStart = false,
         backgroundContent = {
-            Row(Modifier.fillMaxSize().background(GhostlyColors.CardHigh).padding(start = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (dragging) Row(Modifier.fillMaxSize().background(GhostlyColors.CardHigh).padding(start = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(BitChordIcons.Queue, null, tint = GhostlyColors.Text, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(10.dp))
                 Text("Play Next", color = GhostlyColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         },
-    ) { Box(Modifier.background(GhostlyColors.Background)) { SongRowContent(song, playing, tap, menu, trackNumber, longPress, null) } }
+    ) {
+        Box(if (dragging) Modifier.background(GhostlyColors.Background) else Modifier) {
+            SongRowContent(song, playing, tap, menu, trackNumber, longPress, null)
+        }
+    }
 }
 
 @Composable
