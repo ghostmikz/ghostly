@@ -81,6 +81,48 @@ fun PlaylistTile(playlist: Playlist?, library: Library, onClick: () -> Unit) {
     }
 }
 
+/** ReChord's "Import playlist", beside "New playlist": a playlist file from the phone. */
+@Composable
+fun ImportPlaylistTile(onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().bounceClick(scaleDown = 0.95f, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(GhostlyColors.Card), Alignment.Center) {
+            Icon(BitChordIcons.Download, null, tint = GhostlyColors.Text, modifier = Modifier.size(40.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Import playlist", color = GhostlyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text(".m3u, .pls and more", color = GhostlyColors.TextSecondary, fontSize = 13.sp)
+    }
+}
+
+/** Opens the file picker for a playlist file and makes a playlist of the songs it finds. */
+@Composable
+fun rememberPlaylistImport(library: Library, onImported: (String) -> Unit): () -> Unit {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val found = com.ghostmikz.ghostly.data.PlaylistFiles.import(context, uri, library.songs)
+            when {
+                found == null -> QueueNotice.show("Could not read that file")
+                found.songs.isEmpty() -> QueueNotice.show("None of its songs are on this phone")
+                else -> {
+                    val made = Playlists.create(found.title, found.songs.map { it.id })
+                    // A song listed twice is in the playlist once (Playlists.create).
+                    QueueNotice.show(
+                        if (found.songs.size == found.total) "Imported ${countText(made.songIds.size, "song")}"
+                        else "Imported ${found.songs.size} of ${found.total} songs",
+                    )
+                    onImported(made.id)
+                }
+            }
+        }
+    }
+    return { launcher.launch(arrayOf("audio/*", "text/*", "application/*")) }
+}
+
 /** A playlist's page: the same layout as an album, with rename / delete (not for Liked). */
 @Composable
 fun PlaylistPage(playlist: Playlist, library: Library, currentId: Long?, actions: LibraryActions, bottomPad: Dp) {
@@ -88,6 +130,18 @@ fun PlaylistPage(playlist: Playlist, library: Library, currentId: Long?, actions
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var reordering by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val export = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("audio/x-mpegurl"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = com.ghostmikz.ghostly.data.PlaylistFiles.export(context, uri, songs)
+            QueueNotice.show(if (ok) "Playlist saved" else "Could not save the playlist")
+        }
+    }
+    val fileName = playlist.title.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim().ifEmpty { "playlist" } + ".m3u8"
     if (reordering) {
         ReorderPlaylistPage(
             playlist = playlist,
@@ -103,10 +157,18 @@ fun PlaylistPage(playlist: Playlist, library: Library, currentId: Long?, actions
         { m, c -> PlaylistCover(playlist, library, m, c) },
         songs, currentId, actions.copy(removeFromPlaylist = { s -> Playlists.remove(playlist.id, s.id) }), bottomPad,
         emptyText = if (playlist.isLiked) "Tap the star on the player to like a song." else "Add songs from any song's menu.",
-        extra = if (playlist.isLiked) null else ({
-            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        extra = if (playlist.isLiked) ({
+            if (songs.isNotEmpty()) Row(Modifier.padding(top = 14.dp)) { SmallPill("Export") { export.launch(fileName) } }
+        }) else ({
+            // Four pills don't fit a phone's width: they wrap, centred.
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.padding(top = 14.dp, start = 16.dp, end = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 SmallPill("Rename") { renaming = true }
                 if (songs.size > 1) SmallPill("Reorder songs") { reordering = true }
+                if (songs.isNotEmpty()) SmallPill("Export") { export.launch(fileName) }
                 SmallPill("Delete") { deleting = true }
             }
         }),

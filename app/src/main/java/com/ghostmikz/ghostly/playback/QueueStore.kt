@@ -27,7 +27,13 @@ internal object QueueStore {
         val ids = (from until until).joinToString(",") { player.getMediaItemAt(it).mediaId }
         // Which entries the user queued by hand ("Play next"), so a restored queue
         // still keeps them out of a shuffle.
-        val tiers = (from until until).joinToString("") { if (player.getMediaItemAt(it).queueTier == QueueTier.USER_QUEUE) "U" else "C" }
+        val tiers = (from until until).joinToString("") {
+            when (player.getMediaItemAt(it).queueTier) {
+                QueueTier.USER_QUEUE -> "U"
+                QueueTier.AUTOPLAY -> "K"
+                QueueTier.CONTEXT -> "C"
+            }
+        }
         sp.edit()
             .putString("ids", ids)
             .putString("tiers", tiers)
@@ -58,7 +64,13 @@ internal object QueueStore {
         val start = kept.indexOfFirst { it.id == savedCurrent }
         return Saved(
             items = keptIdx.mapIndexed { k, i ->
-                kept[k].toMediaItem().asQueueEntry(if (tiers.getOrNull(i) == 'U') QueueTier.USER_QUEUE else QueueTier.CONTEXT)
+                kept[k].toMediaItem().asQueueEntry(
+                    when (tiers.getOrNull(i)) {
+                        'U' -> QueueTier.USER_QUEUE
+                        'K' -> QueueTier.AUTOPLAY
+                        else -> QueueTier.CONTEXT
+                    },
+                )
             },
             index = maxOf(start, 0),
             positionMs = if (start >= 0) sp.getLong("position", 0) else 0,

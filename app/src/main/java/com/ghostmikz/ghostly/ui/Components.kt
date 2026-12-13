@@ -1,5 +1,6 @@
 package com.ghostmikz.ghostly.ui
 
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.ui.draw.rotate
@@ -622,6 +623,9 @@ fun SongMenuItems(song: Song, actions: LibraryActions, onDismiss: () -> Unit) {
     }
     item("Go to album", BitChordIcons.Library) { actions.openAlbum(song.albumId) }
     item("Go to artist", BitChordIcons.MusicNote) { actions.openArtist(song.artist) }
+    if (com.ghostmikz.ghostly.data.TagWriter.canEdit(song)) {
+        item("Edit tags", androidx.compose.material.icons.Icons.Outlined.Edit) { TagEditing.open(song) }
+    }
 }
 
 /** Is music playing right now? Lets the equalizer bars stand still while paused. */

@@ -596,6 +596,7 @@ private fun Main(vm: PlayerViewModel) {
         // (BitChord); not over the full player, whose own bar already shows it.
         LaunchedEffect(Unit) { snapshotFlow { sheet.value < 1f }.collect { VolumeHud.suppressed = it } }
         DacVolumeHud()
+        TagEditorHost()
 
         // ---- floating bars: the full tab bar with the mini player above it, or (while scrolling down)
         // a small tab bubble with the mini player beside it. The two layouts morph into each other. ----

@@ -60,6 +60,7 @@ import com.ghostmikz.ghostly.MainActivity
 import com.ghostmikz.ghostly.lastfm.LastFM
 import com.ghostmikz.ghostly.data.History
 import com.ghostmikz.ghostly.data.Prefs
+import com.ghostmikz.ghostly.ui.toMediaItem
 import com.ghostmikz.ghostly.lastfm.ScrobbleManager
 import com.ghostmikz.ghostly.lastfm.ScrobbleTrack
 import kotlinx.coroutines.CoroutineScope
@@ -157,6 +158,7 @@ class PlaybackService : MediaLibraryService() {
                 if (player.isPlaying) record(item)
                 publishWidgetState()
                 QueueStore.save(this@PlaybackService, player)
+                keepPlaying()
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -177,6 +179,9 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = publishWidgetState()
 
+            // Repeat turned off on the last song: the queue would now end, so "Keep playing" steps in.
+            override fun onRepeatModeChanged(repeatMode: Int) = keepPlaying()
+
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                 if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
                     publishWidgetState()
@@ -196,6 +201,8 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         player.addListener(playbackListener)
+        // "Keep playing" switched on while the last song plays.
+        scope.launch { Prefs.keepPlaying.state.collect { if (it) keepPlaying() } }
 
         // Sleep timer (BitChord): pause once the deadline passes. collectLatest restarts the
         // wait when the timer is set again instead of both firing.
@@ -297,6 +304,35 @@ class PlaybackService : MediaLibraryService() {
         scope.launch { QueueShuffle.enabled.collect { publishWidgetState(); QueueStore.save(this@PlaybackService, player) } }
         // A like from the app or the player moves the widget's star too.
         scope.launch { History.favorites.collect { publishWidgetState() } }
+    }
+
+    private var keepPlayingJob: Job? = null
+
+    /**
+     * "Keep playing": once the last song in the queue is on (repeat off), the next
+     * album goes on the end, so it follows the way any next song would (gapless,
+     * crossfade). Added as AUTOPLAY, the tail shuffle and "Play next" leave behind.
+     */
+    private fun keepPlaying() {
+        if (!Prefs.keepPlaying.value) return
+        val p = player
+        if (p.repeatMode != Player.REPEAT_MODE_OFF || p.mediaItemCount == 0 || p.currentMediaItemIndex < p.mediaItemCount - 1) return
+        val id = p.currentMediaItem?.mediaId ?: return
+        val songId = id.toLongOrNull() ?: return
+        // A newer call wins; the older one would find the queue moved on anyway.
+        keepPlayingJob?.cancel()
+        keepPlayingJob = scope.launch {
+            val library = runCatching {
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    com.ghostmikz.ghostly.data.MusicRepository.load(this@PlaybackService, Prefs.filterNonMusic.value)
+                }
+            }.getOrNull() ?: return@launch
+            val next = KeepPlaying.nextAlbum(songId, library)
+            val now = player
+            // The listener may have moved on, or added songs, while the library was read.
+            if (next.isEmpty() || !Prefs.keepPlaying.value || now.repeatMode != Player.REPEAT_MODE_OFF || now.currentMediaItem?.mediaId != id || now.currentMediaItemIndex < now.mediaItemCount - 1) return@launch
+            now.addMediaItems(next.map { it.toMediaItem().asQueueEntry(QueueTier.AUTOPLAY) })
+        }
     }
 
     /** Sends the scrobbles waiting in [com.ghostmikz.ghostly.lastfm.ScrobbleQueue], when scrobbling is on. */

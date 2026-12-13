@@ -149,7 +149,7 @@ internal fun Modifier.fadingEdges(): Modifier = this
 internal data class QueueTrack(val timelineIndex: Int, val song: Song, val key: String)
 
 /** The groups a queue row can be dragged within; a drag never leaves its own. */
-internal enum class QueueSection { USER, CONTEXT }
+internal enum class QueueSection { USER, CONTEXT, KEEP_PLAYING }
 
 /** The queue as [InlineQueue] lists it: what's playing, then each section in running order. */
 internal class QueueTracks(
@@ -157,10 +157,13 @@ internal class QueueTracks(
     val user: List<QueueTrack>,
     val context: List<QueueTrack>,
     val history: List<QueueTrack> = emptyList(),
+    /** Albums "Keep playing" put on the end, after everything else. */
+    val keepPlaying: List<QueueTrack> = emptyList(),
 ) {
     operator fun get(section: QueueSection): List<QueueTrack> = when (section) {
         QueueSection.USER -> user
         QueueSection.CONTEXT -> context
+        QueueSection.KEEP_PLAYING -> keepPlaying
     }
 
     companion object {
@@ -199,6 +202,7 @@ internal fun splitQueue(
 
     val user = ArrayList<QueueTrack>()
     val context = ArrayList<QueueTrack>()
+    val keepPlaying = ArrayList<QueueTrack>()
     // "Next in queue" is the unbroken run of hand-queued rows straight after the
     // current track; anything after the first context row is listed in play order
     // with the context (going back to an earlier song leaves a run of queued songs
@@ -208,13 +212,16 @@ internal fun splitQueue(
         val isUser = tiers.getOrNull(index) == QueueTier.USER_QUEUE
         if (inUserRun && isUser) {
             user += track(index, "user")
+        } else if (tiers.getOrNull(index) == QueueTier.AUTOPLAY) {
+            inUserRun = false
+            keepPlaying += track(index, "keep")
         } else {
             inUserRun = false
             context += track(index, "context")
         }
     }
     val history = if (showHistory) (0 until currentIndex).map { track(it, "history") } else emptyList()
-    return QueueTracks(track(currentIndex, "np"), user, context, history)
+    return QueueTracks(track(currentIndex, "np"), user, context, history, keepPlaying)
 }
 
 /** Placement-only item motion; see [QUEUE_ROW_MOTION]. */
@@ -348,6 +355,15 @@ internal fun InlineQueue(
                         )
                     }
                     queueSection(tracks.context, QueueSection.CONTEXT, drag, controlsLocked, onJumpTo, onRemove)
+                }
+                if (tracks.keepPlaying.isNotEmpty()) {
+                    item(key = "header-keep-playing") {
+                        QueueHeading(
+                            title = "Keep playing",
+                            modifier = Modifier.padding(top = 16.dp, bottom = 6.dp).then(queueMotion()),
+                        )
+                    }
+                    queueSection(tracks.keepPlaying, QueueSection.KEEP_PLAYING, drag, controlsLocked, onJumpTo, onRemove)
                 }
             }
             // The held row, drawn over the list where the finger is. Positioned

@@ -186,6 +186,8 @@ object Prefs {
     val scrobbleDelaySeconds = IntPref("scrobble_delay_seconds", 180)
     // Playback
     val skipSilenceOn = BoolPref("skip_silence", false)
+    /** When the queue runs out, go on with the next album (see playback/KeepPlaying). */
+    val keepPlaying = BoolPref("keep_playing", false)
     /** BitChord's crossfade, in whole seconds; 0 is off (the default). */
     val crossfadeSeconds = IntPref("crossfade_seconds", 0)
     /** A short volume fade on play, pause and skip, in milliseconds; 0 is off. */
@@ -241,7 +243,7 @@ object Prefs {
     val posterVisualizer = BoolPref("poster_visualizer", true)
 
     private val all = listOf(
-        lastfmEnabled, scrobbleOn, nowPlayingOn, lastfmPrimaryArtistOnly, skipSilenceOn, reduceAnimation, reduceBlur, noBlend, fullCover, fullAlbumCover, pageMesh, posterVisualizer,
+        lastfmEnabled, scrobbleOn, nowPlayingOn, lastfmPrimaryArtistOnly, skipSilenceOn, keepPlaying, reduceAnimation, reduceBlur, noBlend, fullCover, fullAlbumCover, pageMesh, posterVisualizer,
         liquidGlass, glassPerformance, filterNonMusic, swipePlayNext, stopOnClose, hideVolume, hideStatusBar, queueHistory, hideSongStatus, nerdStats,
         preferUsbDac, usbAllowFixedVolume, convertForLimitedDac,
     )

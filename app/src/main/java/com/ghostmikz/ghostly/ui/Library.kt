@@ -190,6 +190,7 @@ fun LibraryScreen(
         }
         3 -> {
             val all by com.ghostmikz.ghostly.data.Playlists.playlists.collectAsState()
+            val importPlaylist = rememberPlaylistImport(library) { actions.openPlaylist(it) }
             LazyVerticalGrid(
                 GridCells.Adaptive(160.dp), Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = bottomPad),
@@ -198,6 +199,7 @@ fun LibraryScreen(
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) { header() }
                 item(key = "new") { Box(Modifier.padding(horizontal = 8.dp)) { PlaylistTile(null, library) { actions.addToPlaylist(emptyList()) } } }
+                item(key = "import") { Box(Modifier.padding(horizontal = 8.dp)) { ImportPlaylistTile(importPlaylist) } }
                 items(all, key = { it.id }) { p ->
                     Box(Modifier.padding(horizontal = 8.dp)) { PlaylistTile(p, library) { actions.openPlaylist(p.id) } }
                 }

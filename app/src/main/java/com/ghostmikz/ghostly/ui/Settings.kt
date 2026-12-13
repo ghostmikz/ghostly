@@ -184,7 +184,7 @@ private fun MainPage(songCount: Int, open: (Page) -> Unit) {
     data class Entry(val icon: ImageVector, val title: String, val words: String, val page: Page)
     val entries = listOf(
         Entry(Icons.Outlined.Person, "Account & integrations", "last.fm lastfm scrobble scrobbling now playing sign in account", Page.Account),
-        Entry(Icons.Outlined.PlayCircle, "Playback", "skip silence equalizer eq bass audio crossfade fade pause play output precision pcm bit depth float 16-bit 32-bit sample rate usb dac bit-perfect bitperfect exclusive hi-res volume convert", Page.Playback),
+        Entry(Icons.Outlined.PlayCircle, "Playback", "keep playing autoplay continue next album end of queue skip silence equalizer eq bass audio crossfade fade pause play output precision pcm bit depth float 16-bit 32-bit sample rate usb dac bit-perfect bitperfect exclusive hi-res volume convert", Page.Playback),
         Entry(Icons.Outlined.Brush, "Appearance", "liquid glass glass performance theme keep screen on awake visualizer spectrum bars wave glow dark mode light mode system reduce animation blur blend colors full-screen cover art album page background mesh player look skin vinyl record poster", Page.Appearance),
         Entry(Icons.Outlined.LibraryMusic, "Local Music", "rescan scan library songs folders filter non-music recordings wav lyrics lrc duplicates copies hidden hide", Page.Local),
         Entry(Icons.Outlined.Storage, "Storage", "clear image cache artwork space", Page.Storage),
@@ -331,6 +331,8 @@ private fun PlaybackPage() {
                 { Prefs.fadeMs.set((it / 100f).roundToInt() * 100) }, 0f..1000f, 9,
             )
         }
+        PrefRow(Icons.Outlined.Album, "Keep playing",
+            "When the queue ends, go on to the next album", Prefs.keepPlaying)
         NavRow(Icons.Outlined.Equalizer, "Equalizer", "Tone and bands, from your phone's equalizer", last = true) {
             val opened = runCatching {
                 context.startActivity(

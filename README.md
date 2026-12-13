@@ -49,6 +49,7 @@ Needs Android 8.0 or newer.
 - Hold a lyric line to pick lines and share them as a picture
 - Audio visualizer behind the player buttons: Bars, Wave or Glow, with an optional blur
 - Opens the phone's built-in equalizer
+- Keep playing: when the queue ends, the next album starts (off by default)
 
 **Your library**
 - Songs, artists, albums, playlists and folders, with search that matches any words in any order, ignores accents and finds untagged songs by file name
@@ -56,6 +57,8 @@ Needs Android 8.0 or newer.
 - Long-press to select songs, then play them next, add them to a playlist, like or hide them
 - Sort by title or by date added or changed
 - Playlists, with Liked always first; reorder, rename and delete
+- Import playlists from a computer or another player (.m3u, .m3u8, .pls, .xspf, .wpl, .cue), and export any playlist as .m3u8
+- Edit a song's tags (title, artist, album, album artist, track, disc, year, genre) in MP3 and FLAC files (Android 11+)
 - Find duplicate songs, and hide songs you never want to see
 - Choose which folders are in your library (leave out WhatsApp audio, voice notes and the like)
 
@@ -70,6 +73,7 @@ Needs Android 8.0 or newer.
 
 **Around the phone**
 - Home screen widgets: 2x2, 4x2 and a 4x1 capsule with Like and Shuffle
+- Quick Settings tile to play and pause
 - Voice search ("play ... on Ghostly") and Android Auto (not yet tried in a real car)
 - Last.fm: scrobbling and "now playing"; scrobbles made offline are sent when the internet is back
 
@@ -109,8 +113,8 @@ Get the Last.fm key at https://www.last.fm/api/account/create (leave them empty 
 
 GPLv3. The design, icons, Replay, widgets, sleep timer, playlists and Last.fm client are
 adapted from [BitChord](https://github.com/kushagrasinghx/BitChord) (GPLv3).
-Lyric share cards, the cover colours on album and artist pages, and the Vinyl and Poster player
-looks come from [ReChord](https://github.com/dabestakoh/ReChord) (GPLv3), a BitChord fork; ReChord
+Lyric share cards, the cover colours on album and artist pages, the Vinyl and Poster player
+looks, the Quick Settings tile, playlist file import and export, and the tag editor come from [ReChord](https://github.com/dabestakoh/ReChord) (GPLv3), a BitChord fork; ReChord
 credits [Mochy Music](https://github.com/realidkroo/Mochy-Music) (GPLv3) for the Vinyl and Poster ideas.
 Liquid Glass uses [Kyant0/backdrop](https://github.com/Kyant0/backdrop) (Apache License 2.0),
 included in `app/src/main/java/com/ghostmikz/ghostly/ui/backdrop`.
