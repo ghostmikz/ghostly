@@ -136,7 +136,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             // One read of the phone's files serves the library and the song matching.
             val all = runCatching { MusicRepository.scan(getApplication()) }.getOrNull()
             _library.value = all?.let {
-                MusicRepository.libraryFrom(it, com.ghostmikz.ghostly.data.Prefs.filterNonMusic.value, com.ghostmikz.ghostly.data.Prefs.hiddenSongs.value)
+                MusicRepository.libraryFrom(
+                    it, com.ghostmikz.ghostly.data.Prefs.filterNonMusic.value,
+                    com.ghostmikz.ghostly.data.Prefs.hiddenSongs.value, com.ghostmikz.ghostly.data.Prefs.skippedFolders.value,
+                )
             } ?: Library()
             byId = _library.value.songs.associateBy { it.id.toString() }
             _loading.value = false

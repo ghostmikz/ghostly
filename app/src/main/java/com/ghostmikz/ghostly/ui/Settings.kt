@@ -110,6 +110,8 @@ import com.ghostmikz.ghostly.data.MusicRepository
 import com.ghostmikz.ghostly.data.Song
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.DropdownMenu
@@ -128,11 +130,11 @@ import kotlinx.coroutines.launch
 private enum class Page(val title: String) {
     Main("Settings"), Account("Account & integrations"), Playback("Playback"), Appearance("Appearance"),
     Local("Local Music"), Storage("Storage"), Data("Your data"), Misc("Miscellaneous"),
-    Duplicates("Duplicates"), Hidden("Hidden songs"),
+    Duplicates("Duplicates"), Hidden("Hidden songs"), Folders("Folders"),
 }
 
 /** Where back goes from a page: Local Music's own pages go back to it. */
-private val Page.parent: Page get() = if (this == Page.Duplicates || this == Page.Hidden) Page.Local else Page.Main
+private val Page.parent: Page get() = if (this == Page.Duplicates || this == Page.Hidden || this == Page.Folders) Page.Local else Page.Main
 
 @Composable
 fun SettingsScreen(
@@ -160,6 +162,7 @@ fun SettingsScreen(
             Page.Local -> LocalPage(songCount, onRescan, scanning, songs) { page = it }
             Page.Duplicates -> DuplicatesPage(songs, scanning, onRescan, onPlay)
             Page.Hidden -> HiddenPage(onRescan)
+            Page.Folders -> FoldersPage(onRescan)
             Page.Storage -> StoragePage()
             Page.Data -> DataPage()
             Page.Misc -> MiscPage()
@@ -536,6 +539,7 @@ private fun MiscPage() {
 private fun LocalPage(songCount: Int, onRescan: () -> Unit, scanning: Boolean, songs: List<Song>, open: (Page) -> Unit) {
     val duplicates = remember(songs) { Duplicates.find(songs).size }
     val hidden by Prefs.hiddenSongs.collectAsState()
+    val skippedFolders by Prefs.skippedFolders.collectAsState()
     var scanned by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val lyricsFolder by Prefs.lyricsFolder.collectAsState()
@@ -577,9 +581,11 @@ private fun LocalPage(songCount: Int, onRescan: () -> Unit, scanning: Boolean, s
         NavRow(Icons.Outlined.ContentCopy, "Duplicates", "Songs stored more than once",
             value = if (duplicates > 0) "$duplicates" else null) { open(Page.Duplicates) }
         NavRow(Icons.Outlined.VisibilityOff, "Hidden songs", "Songs you hid from the library",
-            value = if (hidden.isNotEmpty()) "${hidden.size}" else null, last = true) { open(Page.Hidden) }
+            value = if (hidden.isNotEmpty()) "${hidden.size}" else null) { open(Page.Hidden) }
+        NavRow(Icons.Outlined.Folder, "Folders", "Choose which folders are in your library",
+            value = if (skippedFolders.isNotEmpty()) "${skippedFolders.size} off" else null, last = true) { open(Page.Folders) }
     }
-    Note("Ghostly plays the audio files Android knows about, from every folder on the phone.")
+    Note("Ghostly plays the audio files Android knows about, from every folder you leave on.")
 }
 
 /** An export file, fully read and checked, ready to apply. */
@@ -1308,6 +1314,76 @@ private fun CopyRow(
 private fun formatLength(ms: Long): String {
     val s = ms / 1000
     return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
+}
+
+/** A folder on the Folders page: its path, the audio files in it and under it, and whether it has folders inside. */
+private data class AudioFolder(val path: String, val files: Int, val subfolders: Int)
+
+/** The folders directly inside [parent] ("" for the top), from every audio file's folder. */
+private fun foldersIn(parent: String, all: Map<String, Int>): List<AudioFolder> {
+    val prefix = if (parent.isEmpty()) "" else "$parent/"
+    val children = HashMap<String, Pair<Int, MutableSet<String>>>()
+    for ((folder, n) in all) {
+        if (!folder.startsWith(prefix) || folder.length == prefix.length) continue
+        val rest = folder.substring(prefix.length)
+        val name = rest.substringBefore('/')
+        val (files, subs) = children[name] ?: (0 to mutableSetOf())
+        if ('/' in rest) subs += rest.substringAfter('/').substringBefore('/')
+        children[name] = (files + n) to subs
+    }
+    return children.map { (name, v) -> AudioFolder(prefix + name, v.first, v.second.size) }
+        .sortedBy { it.path.lowercase() }
+}
+
+/**
+ * Every folder with audio, top folders first, each with a switch; tapping one with
+ * folders inside opens it. A folder turned off takes the folders inside it along:
+ * those show as off and can't be turned on on their own.
+ */
+@Composable
+private fun FoldersPage(onRescan: () -> Unit) {
+    val context = LocalContext.current
+    val skipped by Prefs.skippedFolders.collectAsState()
+    val counts by produceState<Map<String, Int>?>(null) {
+        value = runCatching { MusicRepository.scan(context).groupingBy { it.folder }.eachCount() }.getOrDefault(emptyMap())
+    }
+    var at by rememberSaveable { mutableStateOf("") }
+    BackHandler(enabled = at.isNotEmpty()) { at = at.substringBeforeLast('/', "") }
+    // Turning folders on and off reads the library again once, on the way out.
+    var changed by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { if (changed) onRescan() } }
+    if (at.isEmpty()) {
+        Note("Songs in a folder you turn off stay on the phone but are left out of the library, search, Home and Android Auto. Tap a folder to see the folders inside it.")
+    } else {
+        Note(at.replace("/", " / "))
+    }
+    Spacer(Modifier.height(20.dp))
+    val all = counts
+    val list = remember(all, at) { all?.let { foldersIn(at, it) } }
+    val parentOff = at.isNotEmpty() && MusicRepository.isSkippedFolder(at, skipped)
+    Card {
+        when {
+            list == null -> NavRow(Icons.Outlined.Folder, "Looking…", null, last = true, chevron = false) {}
+            list.isEmpty() -> NavRow(Icons.Outlined.Folder, "No music found", null, last = true, chevron = false) {}
+            else -> list.forEachIndexed { i, folder ->
+                val own = folder.path in skipped
+                val off = own || parentOff
+                val details = buildList {
+                    add("${folder.files} file" + if (folder.files == 1) "" else "s")
+                    if (folder.subfolders > 0) add("${folder.subfolders} folder" + if (folder.subfolders == 1) "" else "s")
+                }.joinToString(" · ")
+                SwitchRow(
+                    if (off) Icons.Outlined.FolderOff else Icons.Outlined.Folder,
+                    folder.path.substringAfterLast('/'), details,
+                    checked = !off, enabled = !parentOff, last = i == list.lastIndex,
+                    onClick = if (folder.subfolders > 0) ({ at = folder.path }) else null,
+                ) { on ->
+                    Prefs.setFolderSkipped(folder.path, !on)
+                    changed = true
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -142,6 +142,16 @@ object Prefs {
      * Songs hidden from the library (Settings > Local Music > Duplicates). Kept by
      * MediaStore id, which only means something on this phone, so never in a backup.
      */
+    // Folders left out of the library, with the folders inside them; kept on this phone
+    // like the hidden songs (a folder's path belongs to this phone's storage).
+    private val _skippedFolders = MutableStateFlow<Set<String>>(emptySet())
+    val skippedFolders: StateFlow<Set<String>> = _skippedFolders
+    fun setFolderSkipped(folder: String, skipped: Boolean) {
+        val now = if (skipped) _skippedFolders.value + folder else _skippedFolders.value - folder
+        _skippedFolders.value = now
+        edit(onDevice = true) { putString("skipped_folders", now.joinToString("\n")) }
+    }
+
     private val _hiddenSongs = MutableStateFlow<Set<Long>>(emptySet())
     val hiddenSongs: StateFlow<Set<Long>> = _hiddenSongs
     fun hideSongs(ids: Collection<Long>) = setHiddenSongs(_hiddenSongs.value + ids)
@@ -306,6 +316,8 @@ object Prefs {
         _theme.value = runCatching { sp.getString("theme", "system") }.getOrNull() ?: "system"
         // Defensive, like the enum settings: a stray import must not crash every launch.
         _lyricsFolder.value = runCatching { device.getString("lyrics_folder", "") }.getOrNull() ?: ""
+        _skippedFolders.value = (runCatching { device.getString("skipped_folders", "") }.getOrNull() ?: "")
+            .split('\n').filter { it.isNotEmpty() }.toSet()
         _hiddenSongs.value = (runCatching { device.getString("hidden_songs", "") }.getOrNull() ?: "")
             .split(',').mapNotNull { it.toLongOrNull() }.toSet()
         _localSort.value = runCatching { sp.getString("local_music_sort", null) }.getOrNull()

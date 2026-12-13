@@ -100,8 +100,12 @@ fun HomeScreen(library: Library, actions: LibraryActions, bottomPad: Dp, loading
         // Not while the library is still being read: that is not "no music".
         if (songs.isEmpty() && !loading) {
             item {
-                Text("No music on this phone yet. Copy some audio files (for example into the Music folder) and they show up here.",
-                    color = GhostlyColors.TextSecondary, fontSize = 16.sp, modifier = Modifier.padding(16.dp))
+                val skippedFolders by com.ghostmikz.ghostly.data.Prefs.skippedFolders.collectAsState()
+                Text(
+                    if (skippedFolders.isNotEmpty()) "No music to show. Some folders are turned off in Settings > Local Music > Folders."
+                    else "No music on this phone yet. Copy some audio files (for example into the Music folder) and they show up here.",
+                    color = GhostlyColors.TextSecondary, fontSize = 16.sp, modifier = Modifier.padding(16.dp),
+                )
             }
             return@LazyColumn
         }

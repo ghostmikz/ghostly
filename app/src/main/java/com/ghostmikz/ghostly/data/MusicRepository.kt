@@ -65,17 +65,25 @@ object MusicRepository {
     internal fun isNonMusicFolder(folder: String): Boolean =
         folder.lowercase().split(WORD_SPLIT).any { it in NON_MUSIC_WORDS }
 
+    /** Whether [folder] is one of [skipped] or inside one. */
+    internal fun isSkippedFolder(folder: String, skipped: Set<String>): Boolean =
+        skipped.isNotEmpty() && skipped.any { folder == it || folder.startsWith("$it/") }
+
     /** [includeHidden] also lists the songs hidden in Settings (the saved queue, the Hidden songs page). */
     suspend fun load(context: Context, filterNonMusic: Boolean = true, includeHidden: Boolean = false): Library =
-        libraryFrom(scan(context), filterNonMusic, if (includeHidden) emptySet() else Prefs.hiddenSongs.value)
+        libraryFrom(
+            scan(context), filterNonMusic,
+            if (includeHidden) emptySet() else Prefs.hiddenSongs.value,
+            if (includeHidden) emptySet() else Prefs.skippedFolders.value,
+        )
 
     /** Every audio file on the phone, hidden ones and non-music included. */
     suspend fun scan(context: Context): List<Song> = withContext(Dispatchers.IO) { querySongs(context) }
 
-    /** The library made of [all] (from [scan]), with the filter and the hidden songs taken out. */
-    fun libraryFrom(all: List<Song>, filterNonMusic: Boolean, hidden: Set<Long>): Library {
+    /** The library made of [all] (from [scan]), with the filter, the hidden songs and the skipped folders taken out. */
+    fun libraryFrom(all: List<Song>, filterNonMusic: Boolean, hidden: Set<Long>, skippedFolders: Set<String> = emptySet()): Library {
         val songs = all.filter { s ->
-            s.id !in hidden && (
+            s.id !in hidden && !isSkippedFolder(s.folder, skippedFolders) && (
                 !filterNonMusic || (
                     s.isMusic && s.durationMs >= 30_000 && !s.isWav &&
                         !isNonMusicFolder(s.folder)

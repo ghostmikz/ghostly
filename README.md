@@ -57,6 +57,7 @@ Needs Android 8.0 or newer.
 - Sort by title or by date added or changed
 - Playlists, with Liked always first; reorder, rename and delete
 - Find duplicate songs, and hide songs you never want to see
+- Choose which folders are in your library (leave out WhatsApp audio, voice notes and the like)
 
 **Look and feel**
 - Floating tab bar and mini player, and a player that takes its colours from the album cover
