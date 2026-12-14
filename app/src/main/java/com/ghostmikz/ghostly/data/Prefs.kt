@@ -192,6 +192,10 @@ object Prefs {
     val crossfadeSeconds = IntPref("crossfade_seconds", 0)
     /** A short volume fade on play, pause and skip, in milliseconds; 0 is off. */
     val fadeMs = IntPref("fade_ms", 0)
+    /** Playback speed in percent (100 = normal), 50 to 200; the pitch stays the same. */
+    val playbackSpeed = IntPref("playback_speed", 100)
+    /** Play again when headphones connect, if something is paused (Mochy's "Resume on Bluetooth connection"). */
+    val resumeOnHeadphones = BoolPref("resume_on_headphones", false)
     // Audio output, as BitChord's AppSettings
     val outputPcmMode = EnumPref("output_pcm_mode", OutputPcmMode.PCM_16, OutputPcmMode.entries)
     /** Prefer an attached USB audio output over the system's normal route. */
@@ -243,14 +247,14 @@ object Prefs {
     val posterVisualizer = BoolPref("poster_visualizer", true)
 
     private val all = listOf(
-        lastfmEnabled, scrobbleOn, nowPlayingOn, lastfmPrimaryArtistOnly, skipSilenceOn, keepPlaying, reduceAnimation, reduceBlur, noBlend, fullCover, fullAlbumCover, pageMesh, posterVisualizer,
+        lastfmEnabled, scrobbleOn, nowPlayingOn, lastfmPrimaryArtistOnly, skipSilenceOn, keepPlaying, resumeOnHeadphones, reduceAnimation, reduceBlur, noBlend, fullCover, fullAlbumCover, pageMesh, posterVisualizer,
         liquidGlass, glassPerformance, filterNonMusic, swipePlayNext, stopOnClose, hideVolume, hideStatusBar, queueHistory, hideSongStatus, nerdStats,
         preferUsbDac, usbAllowFixedVolume, convertForLimitedDac,
     )
     private val choices = listOf(outputPcmMode, bitPerfectMode, visualizer, keepScreenOn, playerSkin, vinylColor, vinylFinish)
     private val choiceKeys get() = choices.map { it.key }.toSet()
 
-    private val numbers = listOf(scrobbleMinDuration, scrobbleDelaySeconds, crossfadeSeconds, visualizerBlur, fadeMs)
+    private val numbers = listOf(scrobbleMinDuration, scrobbleDelaySeconds, crossfadeSeconds, visualizerBlur, fadeMs, playbackSpeed)
     private val floats = listOf(scrobbleDelayPercent)
 
     // Older names kept so the rest of the app reads naturally.

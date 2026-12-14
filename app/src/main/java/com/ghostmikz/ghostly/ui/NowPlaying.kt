@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -154,6 +155,7 @@ fun NowPlayingScreen(
     }
     var showMenu by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
+    var showSpeed by remember { mutableStateOf(false) }
     // "Full-screen cover art", as BitChord's full-bleed artwork: a phone idiom, so
     // the portrait player only. See the banner in [cover].
     // Not with the lyrics open: then the cover is the header's thumbnail.
@@ -362,6 +364,13 @@ fun NowPlayingScreen(
                             trailingIcon = status?.let { { Text(it, color = GhostlyColors.TextSecondary, fontSize = 14.sp) } },
                             onClick = { showMenu = false; showSleep = true },
                         )
+                        val speed by Prefs.playbackSpeed.state.collectAsState()
+                        DropdownMenuItem(
+                            text = { Text("Playback speed", color = GhostlyColors.Text) },
+                            leadingIcon = { Icon(Icons.Rounded.Speed, null, tint = GhostlyColors.Text, modifier = Modifier.size(20.dp)) },
+                            trailingIcon = if (speed != 100) { { Text(speedLabel(speed), color = GhostlyColors.TextSecondary, fontSize = 14.sp) } } else null,
+                            onClick = { showMenu = false; showSpeed = true },
+                        )
                     }
                 }
             }
@@ -563,6 +572,7 @@ fun NowPlayingScreen(
 
     if (showQueue && !sideways) QueueSheet(state, vm) { showQueue = false }
     if (showSleep) SleepTimerSheet { showSleep = false }
+    if (showSpeed) PlaybackSpeedSheet { showSpeed = false }
 }
 
 /** How far the full-bleed banner runs past the bottom of the cover's slot: half BitChord's art-to-title gap. */
@@ -935,6 +945,46 @@ fun SleepTimerSheet(onDismiss: () -> Unit) {
             SleepOption(custom?.let { "Custom · " + sleepDuration(it) } ?: "Custom", custom != null) { pickingCustom = true }
             if (chosen != null || afterTrack) {
                 SleepOption("Turn off timer", false, icon = Icons.Rounded.Close) { timer.cancel(); onDismiss() }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+// ---------- Playback speed (ReChord's and Mochy's) ----------
+
+private val SPEED_PRESETS = listOf(75, 100, 125, 150, 200)
+
+/** "1.25x", "0.8x", "2x". */
+fun speedLabel(percent: Int): String =
+    (percent / 100.0).toString().trimEnd('0').trimEnd('.') + "x"
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlaybackSpeedSheet(onDismiss: () -> Unit) {
+    val speed by Prefs.playbackSpeed.state.collectAsState()
+    val bitPerfect by com.ghostmikz.ghostly.playback.bitperfect.BitPerfectOutput.ready.collectAsState()
+    fun set(p: Int) = Prefs.playbackSpeed.set(p.coerceIn(50, 200))
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = GhostlyColors.Card, contentColor = Color.White) {
+        SleepHeader("Playback speed",
+            if (bitPerfect) "Bit-perfect output always plays at 1x" else "Faster or slower, same pitch", onDismiss)
+        HorizontalDivider(thickness = 0.5.dp, color = GhostlyColors.CardHigh)
+        Text(speedLabel(speed), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { set(speed - 5) }, enabled = speed > 50) { Text("−", color = Color.White, fontSize = 24.sp) }
+            ThinBar((speed - 50) / 150f, { set(50 + (it * 30).roundToInt() * 5) }, {}, Modifier.weight(1f))
+            TextButton(onClick = { set(speed + 5) }, enabled = speed < 200) { Text("+", color = Color.White, fontSize = 24.sp) }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SPEED_PRESETS.forEach { p ->
+                val on = p == speed
+                Box(Modifier.weight(1f).height(40.dp).clip(CircleShape)
+                    .background(if (on) Color.White else Color.White.copy(alpha = 0.1f))
+                    .bounceClick { set(p) }, Alignment.Center) {
+                    Text(speedLabel(p), color = if (on) Color.Black else Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
         Spacer(Modifier.height(24.dp))

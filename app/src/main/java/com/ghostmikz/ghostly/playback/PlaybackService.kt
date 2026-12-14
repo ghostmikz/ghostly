@@ -105,8 +105,14 @@ class PlaybackService : MediaLibraryService() {
     /** Each player's last opened AudioTrack, for the Output precision row. */
     private val trackConfigs = java.util.WeakHashMap<ExoPlayer, AudioSink.AudioTrackConfig>()
     private val outputDeviceCallback = object : AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) = onOutputsChanged()
-        override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) = onOutputsChanged()
+        override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
+            resumeOnHeadphones(addedDevices)
+            onOutputsChanged()
+        }
+        override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
+            removedDevices.forEach { knownOutputs.remove(it.id) }
+            onOutputsChanged()
+        }
 
         private fun onOutputsChanged() {
             // Ghostly's own USB driver takes the DAC from Android while it plays, so
@@ -115,6 +121,31 @@ class PlaybackService : MediaLibraryService() {
             // that just opened the DAC, over and over.
             if (BitPerfectOutput.holdsDirectUsb(this@PlaybackService)) return
             requestOutputReconfiguration()
+        }
+    }
+
+    private var knownOutputs = mutableSetOf<Int>()
+    private var resumeJob: Job? = null
+
+    /**
+     * Mochy's "Resume on Bluetooth connection", for wired headphones too (not USB:
+     * Ghostly's own DAC driver hands a paused DAC back to Android, which looks
+     * like it being plugged in). A newly connected pair of headphones plays
+     * what is paused. Only music outputs count; the call line (SCO), which some
+     * earbuds open by themselves, does not.
+     */
+    private fun resumeOnHeadphones(added: Array<AudioDeviceInfo>) {
+        val fresh = added.filter { it.isSink && knownOutputs.add(it.id) }
+        if (!Prefs.resumeOnHeadphones.value || fresh.none { it.type in HEADPHONE_TYPES }) return
+        resumeJob?.cancel()
+        resumeJob = scope.launch {
+            // Give Android a moment to move the sound over, so it never starts on the speaker.
+            delay(800)
+            val p = session?.player ?: return@launch
+            if (!p.isPlaying && p.mediaItemCount > 0 && p.playbackState != Player.STATE_ENDED) {
+                if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                p.play()
+            }
         }
     }
 
@@ -272,6 +303,7 @@ class PlaybackService : MediaLibraryService() {
 
         // Follow the "Skip silence" setting live.
         scope.launch { Prefs.skipSilence.collect { player.skipSilenceEnabled = it; spare.skipSilenceEnabled = it } }
+        scope.launch { Prefs.playbackSpeed.state.collect { val s = it / 100f; player.setPlaybackSpeed(s); spare.setPlaybackSpeed(s) } }
         observeOutputSettings()
 
         // Let the phone's equalizer (if it has one) attach to our audio.
@@ -506,6 +538,8 @@ class PlaybackService : MediaLibraryService() {
         spare = newSpare
         newActive.skipSilenceEnabled = Prefs.skipSilence.value
         newSpare.skipSilenceEnabled = Prefs.skipSilence.value
+        newActive.setPlaybackSpeed(Prefs.playbackSpeed.value / 100f)
+        newSpare.setPlaybackSpeed(Prefs.playbackSpeed.value / 100f)
         newActive.repeatMode = repeatMode
         if (items.isNotEmpty()) newActive.setMediaItems(items, index.coerceIn(items.indices), position)
         newActive.addListener(playbackListener)
@@ -535,6 +569,8 @@ class PlaybackService : MediaLibraryService() {
 
     /** BitChord's observeSettings, for the output rows. */
     private fun observeOutputSettings() {
+        // Registering reports every output already there as "added": only later ones are new.
+        knownOutputs = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.map { it.id }?.toMutableSet() ?: mutableSetOf()
         audioManager?.registerAudioDeviceCallback(outputDeviceCallback, null)
         scope.launch { Prefs.preferUsbDac.state.drop(1).collect { requestOutputReconfiguration() } }
         scope.launch { Prefs.outputPcmMode.state.drop(1).collect { requestOutputReconfiguration() } }
@@ -959,6 +995,16 @@ class PlaybackService : MediaLibraryService() {
          * inside a song; a second-long floor only trims dead air (BitChord).
          */
         private const val MIN_SILENCE_US = 1_000_000L
+
+        private val HEADPHONE_TYPES = buildSet {
+            add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+            add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+            add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                add(AudioDeviceInfo.TYPE_BLE_HEADSET)
+                add(AudioDeviceInfo.TYPE_BLE_SPEAKER)
+            }
+        }
 
         private val DAC_DEVICE: DeviceInfo = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE)
             .setMinVolume(0)

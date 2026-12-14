@@ -1,6 +1,7 @@
 package com.ghostmikz.ghostly.ui
 
 import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.ui.input.pointer.positionChange
@@ -333,6 +334,8 @@ private fun PlaybackPage() {
         }
         PrefRow(Icons.Outlined.Album, "Keep playing",
             "When the queue ends, go on to the next album", Prefs.keepPlaying)
+        PrefRow(Icons.Outlined.Headphones, "Resume on headphones",
+            "Play again when Bluetooth or wired headphones connect", Prefs.resumeOnHeadphones)
         NavRow(Icons.Outlined.Equalizer, "Equalizer", "Tone and bands, from your phone's equalizer", last = true) {
             val opened = runCatching {
                 context.startActivity(
