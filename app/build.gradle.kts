@@ -5,6 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("androidx.baselineprofile")
 }
 
 // Last.fm API key + secret, kept out of git in local.properties (same as BitChord).
@@ -97,6 +98,9 @@ dependencies {
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.11.0")
     implementation("androidx.palette:palette-ktx:1.1.0")
+    // Installs the shipped baseline profile so the app starts fast from the first launch.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    baselineProfile(project(":baselineprofile"))
 
     // Last.fm only
     implementation("io.ktor:ktor-client-okhttp:3.5.2")

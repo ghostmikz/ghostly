@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Ghostly"
 include(":app")
+include(":baselineprofile")
