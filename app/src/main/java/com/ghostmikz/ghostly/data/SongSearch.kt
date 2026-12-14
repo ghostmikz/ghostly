@@ -30,3 +30,14 @@ fun indexLetter(name: String): String {
     val folded = foldForSearch(first.toString()).firstOrNull() ?: first
     return if (folded.isLetter()) folded.uppercaseChar().toString() else "#"
 }
+
+/**
+ * A to Z the way the A–Z strip files names ([indexLetter]): accents and case don't
+ * count, so "Émile" sits with the E's, and names filed under "#" come first.
+ * Each name is folded once, not on every comparison.
+ */
+fun <T> List<T>.sortedByName(descending: Boolean = false, name: (T) -> String): List<T> {
+    val keyed = map { item -> val n = name(item); Triple(item, indexLetter(n) != "#", foldForSearch(n.trimStart())) }
+    val order = compareBy<Triple<T, Boolean, String>>({ it.second }, { it.third })
+    return keyed.sortedWith(if (descending) order.reversed() else order).map { it.first }
+}

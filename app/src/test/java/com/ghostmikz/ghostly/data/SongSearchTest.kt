@@ -1,5 +1,6 @@
 package com.ghostmikz.ghostly.data
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,5 +47,17 @@ class SongSearchTest {
     @Test fun everyWordMustBeFound() {
         assertFalse(oneMoreTime.matchesQuery("daft punk harder"))
         assertFalse(matchesWords("tron", "Daft Punk"))
+    }
+
+    @Test fun accentedNamesSortWithTheirLetter() {
+        val names = listOf("zebra", "Émile", "apple", "eagle", "~tilde", "12 Steps", "Ölgii")
+        assertEquals(listOf("~tilde", "12 Steps", "apple", "eagle", "Émile", "Ölgii", "zebra").map(::indexLetter).distinct(),
+            names.sortedByName { it }.map(::indexLetter).distinct())
+        assertEquals(listOf("apple", "eagle", "Émile"), names.sortedByName { it }.filter { indexLetter(it) in setOf("A", "E") })
+    }
+
+    @Test fun descendingIsTheReverse() {
+        val names = listOf("b", "A", "c", "#1")
+        assertEquals(names.sortedByName { it }.reversed(), names.sortedByName(descending = true) { it })
     }
 }

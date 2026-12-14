@@ -99,15 +99,15 @@ object MusicRepository {
                 year = sorted.maxOf { it.year },
                 songs = sorted,
             )
-        }.sortedBy { it.title.lowercase() }
+        }.sortedByName { it.title }
         val artists = songs.groupBy { it.artist }.map { (name, list) ->
             Artist(
                 name = name,
-                songs = list.sortedBy { it.title.lowercase() },
+                songs = list.sortedByName { it.title },
                 albums = albums.filter { a -> a.songs.any { it.artist == name } },
             )
-        }.sortedBy { it.name.lowercase() }
-        return Library(songs.sortedBy { it.title.lowercase() }, albums, artists)
+        }.sortedByName { it.name }
+        return Library(songs.sortedByName { it.title }, albums, artists)
     }
 
     /** What the duplicate finder shows about each copy: its file name, format, size and bitrate. */
@@ -226,8 +226,8 @@ enum class LocalMusicSort(val label: String) {
 
 /** BitChord's sortedForLibrary: a song list in the order the sort menu picked. */
 fun List<Song>.sortedForLibrary(order: LocalMusicSort): List<Song> = when (order) {
-    LocalMusicSort.TITLE_ASC -> sortedWith(compareBy<Song> { it.title.lowercase(java.util.Locale.ROOT) })
-    LocalMusicSort.TITLE_DESC -> sortedWith(compareByDescending<Song> { it.title.lowercase(java.util.Locale.ROOT) })
+    LocalMusicSort.TITLE_ASC -> sortedByName { it.title }
+    LocalMusicSort.TITLE_DESC -> sortedByName(descending = true) { it.title }
     LocalMusicSort.DATE_ADDED -> sortedWith(
         compareByDescending<Song> { it.dateAdded }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
     )

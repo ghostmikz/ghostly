@@ -110,10 +110,12 @@ fun rememberPlaylistImport(library: Library, onImported: (String) -> Unit): () -
                 found.songs.isEmpty() -> QueueNotice.show("None of its songs are on this phone")
                 else -> {
                     val made = Playlists.create(found.title, found.songs.map { it.id })
-                    // A song listed twice is in the playlist once (Playlists.create).
+                    // A song listed twice is in the playlist once (Playlists.create), so
+                    // the count is what was saved, and the rest is said apart.
+                    val missing = found.total - found.songs.size
                     QueueNotice.show(
-                        if (found.songs.size == found.total) "Imported ${countText(made.songIds.size, "song")}"
-                        else "Imported ${found.songs.size} of ${found.total} songs",
+                        "Imported ${countText(made.songIds.size, "song")}" +
+                            if (missing > 0) ", $missing not on this phone" else "",
                     )
                     onImported(made.id)
                 }

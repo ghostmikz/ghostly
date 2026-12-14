@@ -1352,6 +1352,9 @@ private fun FoldersPage(onRescan: () -> Unit) {
     val counts by produceState<Map<String, Int>?>(null) {
         value = runCatching { MusicRepository.scan(context).groupingBy { it.folder }.eachCount() }.getOrDefault(emptyMap())
     }
+    // Before Android 10 a song's folder is a full path ("/storage/emulated/0/Music"):
+    // the page walks it without the leading "/", and puts it back on what it saves.
+    val lead = if (counts?.keys?.any { it.startsWith("/") } == true) "/" else ""
     var at by rememberSaveable { mutableStateOf("") }
     BackHandler(enabled = at.isNotEmpty()) { at = at.substringBeforeLast('/', "") }
     // Turning folders on and off reads the library again once, on the way out.
@@ -1364,14 +1367,14 @@ private fun FoldersPage(onRescan: () -> Unit) {
     }
     Spacer(Modifier.height(20.dp))
     val all = counts
-    val list = remember(all, at) { all?.let { foldersIn(at, it) } }
-    val parentOff = at.isNotEmpty() && MusicRepository.isSkippedFolder(at, skipped)
+    val list = remember(all, at) { all?.let { foldersIn(at, it.mapKeys { (k, _) -> k.trimStart('/') }) } }
+    val parentOff = at.isNotEmpty() && MusicRepository.isSkippedFolder(lead + at, skipped)
     Card {
         when {
             list == null -> NavRow(Icons.Outlined.Folder, "Looking…", null, last = true, chevron = false) {}
             list.isEmpty() -> NavRow(Icons.Outlined.Folder, "No music found", null, last = true, chevron = false) {}
             else -> list.forEachIndexed { i, folder ->
-                val own = folder.path in skipped
+                val own = lead + folder.path in skipped
                 val off = own || parentOff
                 val details = buildList {
                     add("${folder.files} file" + if (folder.files == 1) "" else "s")
@@ -1383,7 +1386,7 @@ private fun FoldersPage(onRescan: () -> Unit) {
                     checked = !off, enabled = !parentOff, last = i == list.lastIndex,
                     onClick = if (folder.subfolders > 0) ({ at = folder.path }) else null,
                 ) { on ->
-                    Prefs.setFolderSkipped(folder.path, !on)
+                    Prefs.setFolderSkipped(lead + folder.path, !on)
                     changed = true
                 }
             }
