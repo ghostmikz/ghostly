@@ -40,6 +40,12 @@ ProleteR, Boogie Belgique, Candlegravity, Poodleplay Arkestra and The Underscore
 New versions install over the old one and keep your playlists, history, likes and settings.
 Needs Android 8.0 or newer.
 
+### Get updates automatically
+
+[Obtainium](https://github.com/ImranR98/Obtainium) installs Ghostly from this page and updates it whenever a new version comes out. With Obtainium on your phone, tap the button below, or add `https://github.com/ghostmikz/ghostly` in Obtainium yourself.
+
+[<img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="54">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ghostmikz/ghostly)
+
 ## Features
 
 **Playing music**
