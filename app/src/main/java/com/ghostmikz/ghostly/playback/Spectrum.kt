@@ -157,7 +157,7 @@ object Spectrum {
  * itself passes through untouched.
  */
 @OptIn(UnstableApi::class)
-class SpectrumTapSink(sink: AudioSink) : ForwardingAudioSink(sink) {
+class SpectrumTapSink(sink: AudioSink, private val onFormat: (androidx.media3.common.Format) -> Unit = {}) : ForwardingAudioSink(sink) {
     private val tap = Spectrum.Tap().also { Spectrum.taps += it }
     private var encoding = C.ENCODING_INVALID
     private var channels = 0
@@ -169,6 +169,7 @@ class SpectrumTapSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
         super.configure(audioSinkConfig)
         val format = audioSinkConfig.format
+        onFormat(format)
         if (format.sampleMimeType == MimeTypes.AUDIO_RAW && Spectrum.bytesPerSample(format.pcmEncoding) > 0) {
             encoding = format.pcmEncoding
             channels = format.channelCount

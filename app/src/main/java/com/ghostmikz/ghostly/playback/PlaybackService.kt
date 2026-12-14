@@ -104,6 +104,10 @@ class PlaybackService : MediaLibraryService() {
     private var outputReconfigureJob: Job? = null
     /** Each player's last opened AudioTrack, for the Output precision row. */
     private val trackConfigs = java.util.WeakHashMap<ExoPlayer, AudioSink.AudioTrackConfig>()
+    /** Per player, the song its decoder is on, for the Audio Pipeline sheet. */
+    private val decoding = java.util.WeakHashMap<ExoPlayer, String>()
+    /** Per player, its decoder; one kept for the next song announces nothing. */
+    private val decoders = java.util.WeakHashMap<ExoPlayer, String>()
     private val outputDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
             resumeOnHeadphones(addedDevices)
@@ -380,19 +384,66 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun buildPlayer(owns: Boolean): ExoPlayer = ExoPlayer.Builder(this, renderers())
-        .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ owns)
-        .setHandleAudioBecomingNoisy(owns) // pause when headphones are unplugged
-        .setWakeMode(C.WAKE_MODE_LOCAL)
-        .build()
-        .also { built ->
-            built.addAnalyticsListener(object : AnalyticsListener {
-                override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
-                    trackConfigs[built] = audioTrackConfig
-                    if (built === player) publishOutputStatus()
+    private fun buildPlayer(owns: Boolean): ExoPlayer {
+        var self: ExoPlayer? = null
+        // The sink is configured on the playback thread; the facts are kept on the main one.
+        val onDecoded: (androidx.media3.common.Format) -> Unit = { format ->
+            scope.launch {
+                val id = self?.let { decoding[it] } ?: return@launch
+                val pcm = format.sampleMimeType == MimeTypes.AUDIO_RAW
+                PipelineStatus.update(id) {
+                    it.copy(
+                        decodedEncoding = format.pcmEncoding.takeIf { pcm },
+                        decodedRateHz = format.sampleRate.takeIf { pcm && it > 0 },
+                    )
                 }
-            })
+            }
         }
+        return ExoPlayer.Builder(this, renderers(onDecoded))
+            .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ owns)
+            .setHandleAudioBecomingNoisy(owns) // pause when headphones are unplugged
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+            .also { built ->
+                self = built
+                built.addAnalyticsListener(object : AnalyticsListener {
+                    override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
+                        trackConfigs[built] = audioTrackConfig
+                        if (built === player) publishOutputStatus()
+                    }
+
+                    override fun onAudioInputFormatChanged(
+                        eventTime: AnalyticsListener.EventTime,
+                        format: androidx.media3.common.Format,
+                        decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+                    ) {
+                        val id = mediaIdOf(eventTime) ?: return
+                        decoding[built] = id
+                        val decoder = decoders[built]
+                        with(PipelineStatus) { update(id) { it.withInput(format).copy(decoderName = it.decoderName ?: decoder) } }
+                    }
+
+                    override fun onAudioDecoderInitialized(
+                        eventTime: AnalyticsListener.EventTime,
+                        decoderName: String,
+                        initializedTimestampMs: Long,
+                        initializationDurationMs: Long,
+                    ) {
+                        decoders[built] = decoderName
+                        val id = mediaIdOf(eventTime) ?: return
+                        PipelineStatus.update(id) { it.copy(decoderName = decoderName) }
+                    }
+                })
+            }
+    }
+
+    /**
+     * The song an event is about. It names its own item: with gapless playback
+     * the next track is opened while this one still plays.
+     */
+    private fun mediaIdOf(eventTime: AnalyticsListener.EventTime): String? =
+        eventTime.timeline.takeUnless { it.isEmpty || eventTime.windowIndex >= it.windowCount }
+            ?.getWindow(eventTime.windowIndex, androidx.media3.common.Timeline.Window())?.mediaItem?.mediaId
 
     private fun newCrossfade(): CrossfadeController {
         val fader = CrossfadeController(scope, { player }, { spare }, ::adoptPlayer).also { it.start() }
@@ -408,7 +459,7 @@ class PlaybackService : MediaLibraryService() {
      * in front of it all the bit-perfect sink, which takes the tracks the
      * selected exclusive output can carry unchanged.
      */
-    private fun renderers() = object : DefaultRenderersFactory(this) {
+    private fun renderers(onDecoded: (androidx.media3.common.Format) -> Unit) = object : DefaultRenderersFactory(this) {
         init {
             // Float is what *preserves* a hi-res source rather than what
             // embellishes it: it is the only AudioTrack encoding Media3 will open
@@ -450,7 +501,7 @@ class PlaybackService : MediaLibraryService() {
                 )
                 .build()
             // The visualizer's tap sits outside the routing, so it sees the music on every output path.
-            return SpectrumTapSink(BitPerfectRoutingSink(normal, BitPerfectAudioSink(BitPerfectOutput.forContext(context))))
+            return SpectrumTapSink(BitPerfectRoutingSink(normal, BitPerfectAudioSink(BitPerfectOutput.forContext(context))), onDecoded)
         }
     }
 
@@ -491,6 +542,7 @@ class PlaybackService : MediaLibraryService() {
                 encoding = config?.encoding,
                 requested = requested,
                 floatFallback = requested == OutputPcmMode.FLOAT_32 && !configuredFloatOutput,
+                route = device?.let { d -> AudioRoute.kindOf(d.type) } ?: AudioRoute.Kind.PHONE,
             )
         }
     }
@@ -639,6 +691,7 @@ class PlaybackService : MediaLibraryService() {
         spare = outgoing
         incoming.addListener(playbackListener)
         crossfade?.let { session?.player = SessionPlayer(incoming, it, softFade) }
+        publishOutputStatus()
         playbackListener.onMediaItemTransition(incoming.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
         playbackListener.onIsPlayingChanged(incoming.isPlaying)
     }

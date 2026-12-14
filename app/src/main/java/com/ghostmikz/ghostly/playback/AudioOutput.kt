@@ -52,7 +52,7 @@ internal object AudioOutputPolicy {
 }
 
 /** What kind of output a device is, and which one the music goes to (BitChord's AudioRouting). */
-internal object AudioRoute {
+object AudioRoute {
     enum class Kind { PHONE, WIRED, USB, BLUETOOTH, HDMI }
 
     /**
@@ -143,6 +143,7 @@ object OutputStatus {
         val requested: OutputPcmMode = OutputPcmMode.PCM_16,
         /** Float was asked for but this route was given 16-bit. */
         val floatFallback: Boolean = false,
+        val route: AudioRoute.Kind = AudioRoute.Kind.PHONE,
     )
 
     private val _current = MutableStateFlow(Snapshot())

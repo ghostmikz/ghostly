@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -156,6 +157,7 @@ fun NowPlayingScreen(
     var showMenu by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
+    var showPipeline by remember { mutableStateOf(false) }
     // "Full-screen cover art", as BitChord's full-bleed artwork: a phone idiom, so
     // the portrait player only. See the banner in [cover].
     // Not with the lyrics open: then the cover is the header's thumbnail.
@@ -371,6 +373,11 @@ fun NowPlayingScreen(
                             trailingIcon = if (speed != 100) { { Text(speedLabel(speed), color = GhostlyColors.TextSecondary, fontSize = 14.sp) } } else null,
                             onClick = { showMenu = false; showSpeed = true },
                         )
+                        DropdownMenuItem(
+                            text = { Text("Audio pipeline", color = GhostlyColors.Text) },
+                            leadingIcon = { Icon(Icons.Rounded.Insights, null, tint = GhostlyColors.Text, modifier = Modifier.size(20.dp)) },
+                            onClick = { showMenu = false; showPipeline = true },
+                        )
                     }
                 }
             }
@@ -443,7 +450,7 @@ fun NowPlayingScreen(
                         }
                         credits()
                         Spacer(Modifier.height(if (compact) 6.dp else 14.dp))
-                        SeekBar(state, position, vm, if (nerdStats) song else null)
+                        SeekBar(state, position, vm, if (nerdStats) song else null) { showPipeline = true }
                         transportRow(compact)
                         if (!hideVolume) VolumeBar()
                     }
@@ -486,7 +493,7 @@ fun NowPlayingScreen(
                 }
                 LyricsPane(lyrics, song, vm, state.isPlaying, fadeRest.weight(1f).fillMaxWidth().padding(horizontal = 28.dp))
                 Column(fadeRest.padding(horizontal = 28.dp)) {
-                    SeekBar(state, position, vm, if (nerdStats) song else null)
+                    SeekBar(state, position, vm, if (nerdStats) song else null) { showPipeline = true }
                     transportRow(true)
                     bottomRow()
                 }
@@ -522,7 +529,7 @@ fun NowPlayingScreen(
                     // The Poster's seek bar is the curve along its cover; the record keeps the plain one too.
                     if (skin == com.ghostmikz.ghostly.data.PlayerSkin.VINYL) {
                         Spacer(Modifier.height(14.dp))
-                        SeekBar(state, position, vm, if (nerdStats) song else null)
+                        SeekBar(state, position, vm, if (nerdStats) song else null) { showPipeline = true }
                     }
                     transportRow(skin == com.ghostmikz.ghostly.data.PlayerSkin.POSTER)
                     if (!hideVolume) VolumeBar()
@@ -560,7 +567,7 @@ fun NowPlayingScreen(
             Column(fadeRest.padding(horizontal = 28.dp)) {
                 credits()
                 Spacer(Modifier.height(18.dp))
-                SeekBar(state, position, vm, if (nerdStats) song else null)
+                SeekBar(state, position, vm, if (nerdStats) song else null) { showPipeline = true }
                 transportRow(false)
                 if (!hideVolume) VolumeBar()
                 bottomRow()
@@ -573,6 +580,7 @@ fun NowPlayingScreen(
     if (showQueue && !sideways) QueueSheet(state, vm) { showQueue = false }
     if (showSleep) SleepTimerSheet { showSleep = false }
     if (showSpeed) PlaybackSpeedSheet { showSpeed = false }
+    if (showPipeline) song?.let { AudioPipelineSheet(it, state.isPlaying) { showPipeline = false } }
 }
 
 /** How far the full-bleed banner runs past the bottom of the cover's slot: half BitChord's art-to-title gap. */
@@ -766,7 +774,7 @@ private fun ThinBar(value: Float, onChange: (Float) -> Unit, onDone: () -> Unit,
 }
 
 @Composable
-private fun SeekBar(state: PlayerState, position: State<Long>, vm: PlayerViewModel, statsFor: com.ghostmikz.ghostly.data.Song?) {
+private fun SeekBar(state: PlayerState, position: State<Long>, vm: PlayerViewModel, statsFor: com.ghostmikz.ghostly.data.Song?, onStats: () -> Unit = {}) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     val duration = state.durationMs.coerceAtLeast(1)
     val value = dragging ?: (position.value.toFloat() / duration)
@@ -776,7 +784,8 @@ private fun SeekBar(state: PlayerState, position: State<Long>, vm: PlayerViewMod
         Text(formatTime(pos), color = Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.weight(1f))
         if (statsFor != null) {
-            Text(rememberStats(statsFor), color = Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(rememberStats(statsFor), color = Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                modifier = Modifier.clickable(onClick = onStats))
             Spacer(Modifier.weight(1f))
         }
         Text("-" + formatTime((state.durationMs - pos).coerceAtLeast(0)), color = Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -849,32 +858,12 @@ private fun PlayerQueue(state: PlayerState, vm: PlayerViewModel, modifier: Modif
 /** "Stats for nerds": format, bitrate and sample rate, read from the file itself. */
 @Composable
 private fun rememberStats(song: com.ghostmikz.ghostly.data.Song): String {
-    val context = LocalContext.current
-    var text by remember(song.id) { mutableStateOf("") }
-    LaunchedEffect(song.id) {
-        text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                val r = android.media.MediaMetadataRetriever()
-                try {
-                    r.setDataSource(context, song.uri)
-                    val mime = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE).orEmpty()
-                    val tagged = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.div(1000) ?: 0L
-                    val bytes = runCatching { context.contentResolver.openAssetFileDescriptor(song.uri, "r")?.use { it.length } }.getOrNull() ?: 0L
-                    val kbps = com.ghostmikz.ghostly.data.likelyKbps(tagged, bytes, song.durationMs).takeIf { it > 0 }
-                    val hz = if (Build.VERSION.SDK_INT >= 31) {
-                        r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()
-                    } else null
-                    val format = when {
-                        "mpeg" in mime -> "MP3"; "flac" in mime -> "FLAC"; "mp4" in mime || "aac" in mime -> "AAC"
-                        "ogg" in mime || "vorbis" in mime -> "OGG"; "opus" in mime -> "OPUS"; "wav" in mime -> "WAV"
-                        else -> mime.substringAfter('/').uppercase()
-                    }
-                    listOfNotNull(format, kbps?.let { "$it kbps" }, hz?.let { String.format(java.util.Locale.US, "%.1f kHz", it / 1000f) }).joinToString(" · ")
-                } finally { r.release() }
-            }.getOrDefault("")
-        }
-    }
-    return text
+    val facts = rememberFileFacts(song) ?: return ""
+    return listOfNotNull(
+        facts.format,
+        facts.kbps?.let { "$it kbps" },
+        facts.sampleRateHz?.let { String.format(java.util.Locale.US, "%.1f kHz", it / 1000f) },
+    ).joinToString(" · ")
 }
 
 // ---------- Sleep timer (BitChord's SleepTimerPicker, https://github.com/kushagrasinghx/BitChord, GPLv3) ----------
@@ -992,7 +981,7 @@ fun PlaybackSpeedSheet(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SleepHeader(title: String, subtitle: String, onBack: () -> Unit) {
+internal fun SleepHeader(title: String, subtitle: String, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.Rounded.ChevronLeft, "Back", tint = Color.White) }
         Column(Modifier.weight(1f)) {
