@@ -30,8 +30,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ghostmikz.ghostly.data.Song
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 
 object ArtCache {
     /**
@@ -52,6 +58,15 @@ object ArtCache {
         maxBytes = (am.memoryClass * 1024 * 1024 / 8).coerceIn(8 * 1024 * 1024, 64 * 1024 * 1024)
     }
     private val missing = HashSet<String>()
+    /** Covers being read right now, so rows of one album wait for one read instead of each starting its own. */
+    private val loading = HashMap<String, Pending>()
+
+    /** One cover read and how many rows still want it; the last row to leave cancels it. */
+    private class Pending(val job: Deferred<Bitmap?>) { var waiters = 0 }
+    /** A few reads at a time, so a fast scroll on an old phone doesn't start dozens at once. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val readers = Dispatchers.IO.limitedParallelism(4)
+    private val scope = CoroutineScope(SupervisorJob())
 
     fun peek(song: Song, px: Int): Bitmap? = cache.get(key(song, px))
 
@@ -59,9 +74,35 @@ object ArtCache {
         val key = key(song, px)
         cache.get(key)?.let { return it }
         synchronized(missing) { if (key in missing) return null }
-        val bmp = withContext(Dispatchers.IO) { decode(context, song, px) }
-        if (bmp != null) cache.put(key, bmp) else synchronized(missing) { missing += key }
-        return bmp
+        val pending = synchronized(loading) {
+            loading.getOrPut(key) {
+                val app = context.applicationContext
+                Pending(scope.async(readers) {
+                    try {
+                        val bmp = decode(app, song, px)
+                        // Hands the picture to the GPU now, off the main thread, instead of on its first frame.
+                        bmp?.prepareToDraw()
+                        if (bmp != null) cache.put(key, bmp) else synchronized(missing) { missing += key }
+                        bmp
+                    } finally {
+                        synchronized(loading) { if (loading[key]?.job === coroutineContext[Job]) loading.remove(key) }
+                    }
+                })
+            }.also { it.waiters++ }
+        }
+        try {
+            return pending.job.await()
+        } catch (e: CancellationException) {
+            // The row scrolled away. If no other row wants this cover, don't read it:
+            // a fast scroll would otherwise queue every cover it passed.
+            synchronized(loading) {
+                if (--pending.waiters == 0 && !pending.job.isCompleted) {
+                    pending.job.cancel()
+                    loading.remove(key, pending)
+                }
+            }
+            throw e
+        }
     }
 
     /** A rescan may have found covers that were missing; let them be tried again. */

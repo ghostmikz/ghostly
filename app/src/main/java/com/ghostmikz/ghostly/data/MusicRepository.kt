@@ -5,9 +5,15 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/**
+ * Immutable: the lazy [searchText] would otherwise make Compose treat a song as
+ * changeable and compare rows by instance instead of by their fields.
+ */
+@Immutable
 data class Song(
     val id: Long,
     val title: String,
@@ -29,6 +35,11 @@ data class Song(
 ) {
     val uri: Uri get() = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
     val albumArtUri: Uri get() = ContentUris.withAppendedId(ALBUM_ART, albumId)
+
+    /** What a search looks in, folded once rather than on every letter typed. */
+    internal val searchText: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        searchTextOf(title, artist, album, fileName.substringBeforeLast('.'))
+    }
 
     companion object {
         val ALBUM_ART: Uri by lazy { Uri.parse("content://media/external/audio/albumart") }
@@ -100,11 +111,16 @@ object MusicRepository {
                 songs = sorted,
             )
         }.sortedByName { it.title }
+        // Each artist's albums in one pass over the albums (already in name order).
+        val albumsByArtist = HashMap<String, MutableList<Album>>()
+        for (album in albums) {
+            album.songs.mapTo(HashSet()) { it.artist }.forEach { albumsByArtist.getOrPut(it) { ArrayList() } += album }
+        }
         val artists = songs.groupBy { it.artist }.map { (name, list) ->
             Artist(
                 name = name,
                 songs = list.sortedByName { it.title },
-                albums = albums.filter { a -> a.songs.any { it.artist == name } },
+                albums = albumsByArtist[name].orEmpty(),
             )
         }.sortedByName { it.name }
         return Library(songs.sortedByName { it.title }, albums, artists)

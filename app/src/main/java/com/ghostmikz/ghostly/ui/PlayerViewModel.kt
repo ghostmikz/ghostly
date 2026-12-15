@@ -86,7 +86,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             val c = controllerFuture.await()
             controller = c
             c.addListener(object : Player.Listener {
-                override fun onEvents(player: Player, events: Player.Events) = refresh()
+                override fun onEvents(player: Player, events: Player.Events) = refresh(
+                    rebuildQueue = events.containsAny(
+                        Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                    ),
+                )
             })
             // Shuffle is BitChord's queue edit, not the player's mode: follow its state.
             launch { QueueShuffle.enabled.collect { refresh() } }
@@ -147,10 +151,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             // Playlists, history, Replay and hidden songs follow songs whose ids
             // changed (a restore, a rescan).
             if (all != null) com.ghostmikz.ghostly.data.SongKeys.reconcile(getApplication<Application>(), all)
+            // Fold the search text now, off the main thread, so the first letter typed doesn't.
+            val songs = _library.value.songs
+            launch(kotlinx.coroutines.Dispatchers.Default) { songs.forEach { it.searchText } }
         }
     }
 
-    private fun refresh() {
+    /** The last queue built, reused while the player's list hasn't changed. */
+    private var lastQueue = PlayerState()
+
+    private fun refresh(rebuildQueue: Boolean = true) {
         val c = controller ?: return
         // A new track (repeat-one starting over included) is a jump for the lyrics.
         if (c.currentMediaItemIndex != playheadItem || c.currentPosition < playhead.positionMs - 1_500) {
@@ -164,19 +174,26 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         // shuffle is on), every item kept: one the library doesn't list (filtered
         // out, or removed since) is drawn from the item's own tags, so a row's
         // position always maps back to the right player index.
-        val order = playOrder(c)
-        queueOrder = order
-        val items = order.map { c.getMediaItemAt(it) }
-        val queue = items.map { item -> ids[item.mediaId] ?: item.asSong() }
+        if (rebuildQueue || queueOrder.size != c.mediaItemCount) {
+            val order = playOrder(c)
+            queueOrder = order
+            val items = order.map { c.getMediaItemAt(it) }
+            lastQueue = PlayerState(
+                queue = items.map { item -> ids[item.mediaId] ?: item.asSong() },
+                queueTiers = items.map { it.queueTier },
+                queueEntryIds = items.map { it.queueEntryId },
+            )
+        }
+        val order = queueOrder
         _state.value = PlayerState(
             current = c.currentMediaItem?.let { ids[it.mediaId] ?: it.asSong() },
             isPlaying = c.isPlaying,
             durationMs = c.duration.takeIf { it > 0 } ?: 0,
             shuffle = QueueShuffle.enabled.value,
             repeat = c.repeatMode,
-            queue = queue,
-            queueTiers = items.map { it.queueTier },
-            queueEntryIds = items.map { it.queueEntryId },
+            queue = lastQueue.queue,
+            queueTiers = lastQueue.queueTiers,
+            queueEntryIds = lastQueue.queueEntryIds,
             queueIndex = order.indexOf(c.currentMediaItemIndex),
             from = from,
             hasNext = c.hasNextMediaItem(),
