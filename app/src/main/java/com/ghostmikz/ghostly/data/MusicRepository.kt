@@ -81,12 +81,16 @@ object MusicRepository {
         skipped.isNotEmpty() && skipped.any { folder == it || folder.startsWith("$it/") }
 
     /** [includeHidden] also lists the songs hidden in Settings (the saved queue, the Hidden songs page). */
-    suspend fun load(context: Context, filterNonMusic: Boolean = true, includeHidden: Boolean = false): Library =
-        libraryFrom(
-            scan(context), filterNonMusic,
-            if (includeHidden) emptySet() else Prefs.hiddenSongs.value,
-            if (includeHidden) emptySet() else Prefs.skippedFolders.value,
-        )
+    suspend fun load(context: Context, filterNonMusic: Boolean = true, includeHidden: Boolean = false): Library {
+        val all = scan(context)
+        return withContext(Dispatchers.Default) {
+            libraryFrom(
+                all, filterNonMusic,
+                if (includeHidden) emptySet() else Prefs.hiddenSongs.value,
+                if (includeHidden) emptySet() else Prefs.skippedFolders.value,
+            )
+        }
+    }
 
     /** Every audio file on the phone, hidden ones and non-music included. */
     suspend fun scan(context: Context): List<Song> = withContext(Dispatchers.IO) { querySongs(context) }

@@ -49,7 +49,9 @@ object SongKeys {
 
     private fun titleArtist(key: String): String = key.substringBeforeLast('|')
 
-    private fun loose(text: String) = text.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+    private val spaces = Regex("\\s+")
+
+    private fun loose(text: String) = text.trim().lowercase(Locale.ROOT).replace(spaces, " ")
 
     /**
      * Matches the stored songs against the phone's [songs] (all of them, from
@@ -57,12 +59,13 @@ object SongKeys {
      * points at a song whose id changed, and records the keys of every song
      * pointed at. Called whenever the library is read, and after an import.
      */
-    suspend fun reconcile(context: Context, songs: List<Song>? = null) {
-        if (!::file.isInitialized) return
-        val all = songs ?: runCatching { MusicRepository.scan(context) }.getOrNull() ?: return
-        if (all.isEmpty()) return
+    suspend fun reconcile(context: Context, songs: List<Song>? = null): Unit = withContext(Dispatchers.Default) {
+        if (!::file.isInitialized) return@withContext
+        val all = songs ?: runCatching { MusicRepository.scan(context) }.getOrNull() ?: return@withContext
+        if (all.isEmpty()) return@withContext
         running.withLock {
-            val moves = movesFor(keys, all)
+            val before = keys
+            val moves = movesFor(before, all)
             if (moves.all.isNotEmpty()) {
                 withContext(Dispatchers.Main) {
                     Playlists.remap(moves.all)
@@ -73,10 +76,13 @@ object SongKeys {
             if (moves.sameFile.isNotEmpty()) withContext(Dispatchers.Main) { Prefs.remapHidden(moves.sameFile) }
             val referenced = Playlists.playlists.value.flatMap { it.songIds }.toSet() +
                 History.stats.value.keys + Prefs.hiddenSongs.value + ListeningStats.trackIds()
-            val next = nextKeys(keys, moves.all, all, referenced)
-            if (next != keys) {
-                keys = next
-                save()
+            val next = nextKeys(before, moves.all, all, referenced)
+            // An import that landed meanwhile wins; it reconciles after itself.
+            synchronized(this@SongKeys) {
+                if (keys === before && next != before) {
+                    keys = next
+                    save()
+                }
             }
         }
     }

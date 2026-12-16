@@ -20,13 +20,17 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.ghostmikz.ghostly.data.Library
 import com.ghostmikz.ghostly.data.MusicRepository
+import com.ghostmikz.ghostly.data.Prefs
+import com.ghostmikz.ghostly.data.SongKeys
 import com.ghostmikz.ghostly.data.Song
 import com.ghostmikz.ghostly.playback.PlaybackService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlinx.coroutines.guava.await
@@ -126,6 +130,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Counts library loads, so only the newest one is shown. */
+    private var loadCount = 0
+
     fun loadLibrary() {
         if (!watchingMedia) {
             watchingMedia = runCatching {
@@ -134,26 +141,30 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }.isSuccess
         }
+        val load = ++loadCount
         viewModelScope.launch {
             _loading.value = true
             ArtCache.forgetMissing()
             // One read of the phone's files serves the library and the song matching.
             val all = runCatching { MusicRepository.scan(getApplication()) }.getOrNull()
-            _library.value = all?.let {
-                MusicRepository.libraryFrom(
-                    it, com.ghostmikz.ghostly.data.Prefs.filterNonMusic.value,
-                    com.ghostmikz.ghostly.data.Prefs.hiddenSongs.value, com.ghostmikz.ghostly.data.Prefs.skippedFolders.value,
-                )
-            } ?: Library()
-            byId = _library.value.songs.associateBy { it.id.toString() }
+            // Built off the main thread: with thousands of songs it is too long a job for a frame.
+            val (lib, ids) = withContext(Dispatchers.Default) {
+                val lib = all?.let {
+                    MusicRepository.libraryFrom(it, Prefs.filterNonMusic.value, Prefs.hiddenSongs.value, Prefs.skippedFolders.value)
+                } ?: Library()
+                lib to lib.songs.associateBy { it.id.toString() }
+            }
+            // A newer load started meanwhile: its library is the fresher one.
+            if (load != loadCount) return@launch
+            _library.value = lib
+            byId = ids
             _loading.value = false
             refresh()
             // Playlists, history, Replay and hidden songs follow songs whose ids
             // changed (a restore, a rescan).
-            if (all != null) com.ghostmikz.ghostly.data.SongKeys.reconcile(getApplication<Application>(), all)
+            if (all != null) SongKeys.reconcile(getApplication<Application>(), all)
             // Fold the search text now, off the main thread, so the first letter typed doesn't.
-            val songs = _library.value.songs
-            launch(kotlinx.coroutines.Dispatchers.Default) { songs.forEach { it.searchText } }
+            launch(Dispatchers.Default) { lib.songs.forEach { it.searchText } }
         }
     }
 

@@ -93,7 +93,10 @@ fun LibraryScreen(
     var tab by libraryTab
     // BitChord's device-library sort; Play and Shuffle follow the order shown.
     val sort by Prefs.localSort.collectAsState()
-    val allSongs = remember(library.songs, sort) { library.songs.sortedForLibrary(sort) }
+    // The library already comes A to Z, so the default order needs no second sort.
+    val allSongs = remember(library.songs, sort) {
+        if (sort == LocalMusicSort.TITLE_ASC) library.songs else library.songs.sortedForLibrary(sort)
+    }
     // BitChord's "search this folder" on the device library: the Songs tab narrowed as you type.
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
