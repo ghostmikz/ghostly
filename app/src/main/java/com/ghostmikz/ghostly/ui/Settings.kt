@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Usb
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.VolumeUp
 import android.media.AudioFormat
@@ -220,6 +221,12 @@ private fun MainPage(songCount: Int, open: (Page) -> Unit) {
         NavRow(Icons.Outlined.Inventory2, "Your data", null) { open(Page.Data) }
         NavRow(Icons.Outlined.MoreHoriz, "Miscellaneous", null, last = true) { open(Page.Misc) }
     }
+    Spacer(Modifier.height(28.dp))
+    var reporting by rememberSaveable { mutableStateOf(false) }
+    Card {
+        NavRow(Icons.Outlined.BugReport, "Report a problem", "Something broken? Tell us", last = true) { reporting = true }
+    }
+    if (reporting) ReportDialog(songCount) { reporting = false }
 
     // footer like BitChord's "bitchord 1.9.1  GitHub  Developer"
     Row(Modifier.fillMaxWidth().padding(top = 32.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -232,6 +239,55 @@ private fun MainPage(songCount: Int, open: (Page) -> Unit) {
     }
     Text("Design and Last.fm code adapted from BitChord (GPLv3)", color = GhostlyColors.TextSecondary, fontSize = 13.sp,
         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 24.dp, end = 24.dp))
+}
+
+private fun reportText(songCount: Int): String = """
+What happened:
+
+
+What did you expect:
+
+
+Steps to make it happen again:
+
+
+---
+Ghostly ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})
+Phone: ${Build.MANUFACTURER} ${Build.MODEL}
+Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})
+Songs in library: $songCount
+""".trimStart()
+
+@Composable
+private fun ReportDialog(songCount: Int, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val text = remember(songCount) { reportText(songCount) }
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = GhostlyColors.Card,
+        title = { Text("Report a problem", color = GhostlyColors.Text) },
+        text = {
+            Text("Your phone model, Android version and Ghostly version are filled in for you. " +
+                "Write what happened and send it on GitHub, or as a message to the developer.",
+                color = GhostlyColors.TextSecondary)
+        },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                TextButton(onClick = {
+                    val url = "https://github.com/ghostmikz/ghostly/issues/new?body=" + Uri.encode(text)
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    onDismiss()
+                }) { Text("Open on GitHub", color = GhostlyColors.Accent, fontWeight = FontWeight.SemiBold) }
+                TextButton(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, "Ghostly problem")
+                        .putExtra(Intent.EXTRA_TEXT, text)
+                    runCatching { context.startActivity(Intent.createChooser(send, "Send report")) }
+                    onDismiss()
+                }) { Text("Send as a message", color = GhostlyColors.Accent, fontWeight = FontWeight.SemiBold) }
+                TextButton(onClick = onDismiss) { Text("Cancel", color = GhostlyColors.Text) }
+            }
+        },
+    )
 }
 
 /** BitChord's AccountAndScrobblingScreen, Last.fm only (Ghostly has no other accounts). */
