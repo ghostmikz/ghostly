@@ -26,8 +26,8 @@ android {
         applicationId = "com.ghostmikz.ghostly"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.9.2"
+        versionCode = 16
+        versionName = "0.9.3"
         buildConfigField("String", "LASTFM_API_KEY", "\"${prop("LASTFM_API_KEY")}\"")
         buildConfigField("String", "LASTFM_SECRET", "\"${prop("LASTFM_SECRET")}\"")
         // The bit-perfect drivers' native code: phones (ARM) and the x86_64 emulator.
