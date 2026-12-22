@@ -7,13 +7,9 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
 /**
- * ReChord's Quick Settings tile: plays or pauses whatever Ghostly last had queued,
- * without opening the app.
- *
- * A tap is the widget's own play button ([MediaWidgetActions.ACTION_TOGGLE]), so it
- * brings back the saved queue the way the widget does. The tile draws the widget's
- * snapshot too, and follows it while the panel is open: the service saves a new one
- * on every play, pause and track change.
+ * The Quick Settings tile, from ReChord (https://github.com/dabestakoh/ReChord, GPLv3). A tap is
+ * the widget's play button ([MediaWidgetActions.ACTION_TOGGLE]), so it restores the saved queue the
+ * same way.
  */
 class PlaybackTile : TileService() {
 

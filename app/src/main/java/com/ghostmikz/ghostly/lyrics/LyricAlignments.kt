@@ -1,6 +1,6 @@
 package com.ghostmikz.ghostly.lyrics
 
-/** `ttm:agent` types, as both TTML and LyricsPlus name them. */
+/** The `ttm:agent` types. */
 private const val PERSON = "person"
 private const val GROUP = "group"
 private const val OTHER = "other"
@@ -10,36 +10,18 @@ private const val GROUP_AGENT = "v1000"
 private const val OTHER_AGENT = "v2000"
 
 /**
- * Past this share of lines on the right, the whole song is flipped — see
- * [lineAlignments]. Not 100%: a chorus or two sung by the group lands on the
- * left and would otherwise be enough to call it a genuine duet.
+ * Past this share of lines on the right, the whole song is flipped; see [lineAlignments]. Below
+ * 100%, since a group chorus lands on the left.
  */
 private const val MOSTLY_RIGHT = 0.85f
 
 /**
- * Which side of the panel each line is sung from, given the voice that sang it.
- *
- * Not one side per voice: the sides alternate every time the voice changes,
- * which is what keeps a three-way song reading as a conversation instead of
- * putting two of the three on top of each other. A line sung by everyone at
- * once ([GROUP]) belongs to neither side and stays on the left without
- * disturbing whose turn it is.
- *
- * The whole thing is flipped at the end if nearly every line came out on the
- * right. That happens when the song opens on the voice this walk starts the
- * alternation away from, and the result is a song laid out entirely down the
- * right-hand side — correct by the rule, and plainly not what was meant.
- *
- * Shared by every provider that says who is singing, because the answer has to
- * be the same one: the side a line sits on is a property of the song, and a
- * listener who changes provider mid-track should not watch the panel turn
- * itself inside out. [types] maps a voice to `person`, `group` or `other`, and
- * a voice with no declaration is taken for a person.
+ * Which side each line is sung from, given its singer. The sides alternate every time the voice
+ * changes; a [GROUP] line stays on the left without changing whose turn it is. Flipped at the end
+ * if nearly every line came out on the right. [types] maps a voice to `person`, `group` or `other`,
+ * defaulting to a person.
  */
-internal fun lineAlignments(
-    singers: List<String?>,
-    types: Map<String, String>,
-): List<LyricAlignment> {
+internal fun lineAlignments(singers: List<String?>, types: Map<String, String>): List<LyricAlignment> {
     var left = true
     var lastVoice: String? = null
     var rightward = 0

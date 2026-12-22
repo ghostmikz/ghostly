@@ -1,29 +1,28 @@
 package com.ghostmikz.ghostly.data
 
 import android.content.Context
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 /**
- * A playlist of songs on this phone. [LIKED_ID] is always there and always first.
- * Ported from BitChord's OfflinePlaylist (https://github.com/kushagrasinghx/BitChord, GPLv3).
+ * [LIKED_ID] is always there and always first. Ported from BitChord's OfflinePlaylist
+ * (https://github.com/kushagrasinghx/BitChord, GPLv3).
  */
 data class Playlist(
     val id: String,
     val title: String,
-    /** In the order they were added; the newest like first for Liked. */
+    /** In the order they were added; Liked has the newest first. */
     val songIds: List<Long>,
 ) {
     val isLiked: Boolean get() = id == Playlists.LIKED_ID
 }
 
 /**
- * The playlist store, after BitChord's OfflinePlaylists: in memory as a StateFlow,
- * on disk as one JSON file. The star on the player is a like, and a like lives in
- * the Liked playlist; [History.favorites] mirrors it for the rest of the app.
+ * In memory as a StateFlow, on disk as one JSON file. A like lives in the Liked playlist;
+ * [History.favorites] mirrors it for the rest of the app.
  */
 object Playlists {
     const val LIKED_ID = "liked"
@@ -50,70 +49,92 @@ object Playlists {
 
     fun isLiked(songId: Long): Boolean = songId in History.favorites.value
 
-    /** Likes or unlikes a song; returns whether it is liked now. */
+    /** Returns whether the song is liked now. */
     fun toggleLike(songId: Long): Boolean {
         var now = false
         mutate { list ->
             now = songId !in History.favorites.value
-            list.map { p ->
-                if (!p.isLiked) p
-                else p.copy(songIds = if (now) listOf(songId) + p.songIds.filterNot { it == songId } else p.songIds.filterNot { it == songId })
+            list.map { playlist ->
+                if (!playlist.isLiked) {
+                    playlist
+                } else {
+                    playlist.copy(
+                        songIds = if (now) {
+                            listOf(songId) + playlist.songIds.filterNot { it == songId }
+                        } else {
+                            playlist.songIds.filterNot {
+                                it == songId
+                            }
+                        },
+                    )
+                }
             }
         }
         return now
     }
 
-    /** A new playlist, holding [songIds] when it was made to take them. */
     fun create(title: String, songIds: List<Long> = emptyList()): Playlist {
-        val p = Playlist("p" + System.currentTimeMillis().toString(36), title.trim(), songIds.distinct())
-        mutate { it + p }
-        return p
+        val playlist = Playlist("p" + System.currentTimeMillis().toString(36), title.trim(), songIds.distinct())
+        mutate { it + playlist }
+        return playlist
     }
 
     class AddResult(val added: Int, val alreadyThere: Int)
 
-    /** Adds [songIds] to every playlist in [ids], each song at most once per playlist. */
+    /** Adds each song at most once per playlist. */
     fun add(ids: Collection<String>, songIds: List<Long>): AddResult {
         val incoming = songIds.distinct()
         var added = 0
         var already = 0
         mutate { list ->
-            list.map { p ->
-                if (p.id !in ids) return@map p
-                val known = p.songIds.toHashSet()
+            list.map { playlist ->
+                if (playlist.id !in ids) return@map playlist
+                val known = playlist.songIds.toHashSet()
                 val fresh = incoming.filter { known.add(it) }
-                if (fresh.isEmpty()) { already++; return@map p }
+                if (fresh.isEmpty()) {
+                    already++
+                    return@map playlist
+                }
                 added++
-                // Liked keeps its newest first, as a like from the menu does.
-                p.copy(songIds = if (p.isLiked) fresh + p.songIds else p.songIds + fresh)
+                // Liked keeps its newest first.
+                playlist.copy(songIds = if (playlist.isLiked) fresh + playlist.songIds else playlist.songIds + fresh)
             }
         }
         return AddResult(added, already)
     }
 
     /**
-     * The playlist in a new order. [songIds] are the songs the reorder page showed
-     * (the ones on the phone); any the playlist holds that aren't on the phone keep
-     * their places at the end, so a reorder never drops them.
+     * Reorders a playlist by the [songIds] the reorder page showed. Songs that aren't on the phone keep
+     * their own places.
      */
     fun setOrder(id: String, songIds: List<Long>) = mutate { list ->
-        list.map { p ->
-            if (p.id != id) p
-            else {
-                // The shown songs take the slots shown songs held, in their new order;
-                // a song that isn't on the phone stays in its own slot.
+        list.map { playlist ->
+            if (playlist.id != id) {
+                playlist
+            } else {
                 val shown = songIds.toHashSet()
-                val inPlaylist = p.songIds.toHashSet()
+                val inPlaylist = playlist.songIds.toHashSet()
                 val next = songIds.filter { it in inPlaylist }.iterator()
-                p.copy(songIds = p.songIds.map { id -> if (id in shown && next.hasNext()) next.next() else id }.distinct())
+                playlist.copy(
+                    songIds = playlist.songIds.map { id ->
+                        if (id in shown &&
+                            next.hasNext()
+                        ) {
+                            next.next()
+                        } else {
+                            id
+                        }
+                    }.distinct(),
+                )
             }
         }
     }
 
-    fun remove(id: String, songId: Long) =
-        mutate { list -> list.map { if (it.id == id) it.copy(songIds = it.songIds.filterNot { s -> s == songId }) else it } }
+    fun remove(id: String, songId: Long) = mutate { list ->
+        list.map { if (it.id == id) it.copy(songIds = it.songIds.filterNot { existing -> existing == songId }) else it }
+    }
 
-    /** Liked is the app's, not the user's: it can't be renamed or deleted. */
+    /** Liked can't be renamed or deleted. */
     fun rename(id: String, title: String) {
         if (id == LIKED_ID || title.isBlank()) return
         mutate { list -> list.map { if (it.id == id) it.copy(title = title.trim()) else it } }
@@ -124,7 +145,7 @@ object Playlists {
         mutate { list -> list.filterNot { it.id == id } }
     }
 
-    /** Liked set to exactly [songIds] (an import of likes without playlists). */
+    /** For an import of likes without playlists. */
     fun replaceLiked(songIds: List<Long>) =
         mutate { list -> list.map { if (it.isLiked) it.copy(songIds = songIds.distinct()) else it } }
 
@@ -132,20 +153,26 @@ object Playlists {
 
     fun exportJson(): JSONObject = toJson(_playlists.value)
 
-    /** Songs that now have a different id ([SongKeys]): every playlist follows them. */
+    /** Moves songs to their new ids ([SongKeys]). */
     fun remap(moves: Map<Long, Long>) = mutate { list ->
-        list.map { p -> p.copy(songIds = p.songIds.map { moves[it] ?: it }.distinct()) }
+        list.map { playlist -> playlist.copy(songIds = playlist.songIds.map { moves[it] ?: it }.distinct()) }
     }
 
     /** Reads an export's playlists without changing anything. */
-    fun parseImport(o: JSONObject): List<Playlist> = parse(o)
+    fun parseImport(json: JSONObject): List<Playlist> = parse(json)
 
     fun applyImport(list: List<Playlist>) {
-        synchronized(lock) { publish(list); save() }
+        synchronized(lock) {
+            publish(list)
+            save()
+        }
     }
 
     private inline fun mutate(change: (List<Playlist>) -> List<Playlist>) {
-        synchronized(lock) { publish(change(_playlists.value)); save() }
+        synchronized(lock) {
+            publish(change(_playlists.value))
+            save()
+        }
     }
 
     /** Sets the list and the liked set together, Liked pinned first. */
@@ -157,20 +184,33 @@ object Playlists {
 
     private fun save() = SafeFiles.write(file, toJson(_playlists.value).toString())
 
-    private fun toJson(list: List<Playlist>) = JSONObject().put("playlists", JSONArray().apply {
-        list.forEach { p -> put(JSONObject().put("id", p.id).put("title", p.title).put("songs", JSONArray(p.songIds))) }
-    })
+    private fun toJson(list: List<Playlist>) = JSONObject().put(
+        "playlists",
+        JSONArray().apply {
+            list.forEach { playlist ->
+                put(
+                    JSONObject().put("id", playlist.id).put("title", playlist.title).put(
+                        "songs",
+                        JSONArray(playlist.songIds),
+                    ),
+                )
+            }
+        },
+    )
 
-    private fun parse(o: JSONObject): List<Playlist> {
-        val arr = o.optJSONArray("playlists") ?: JSONArray()
-        // One bad entry is skipped rather than losing every playlist with it, and a
-        // song listed twice is kept once (the pages key their rows by song id).
+    private fun parse(json: JSONObject): List<Playlist> {
+        val arr = json.optJSONArray("playlists") ?: JSONArray()
+        // One bad entry is skipped rather than losing every playlist. A song listed twice is kept once,
+        // since the pages key their rows by song id.
         return (0 until arr.length()).mapNotNull { i ->
             runCatching {
-                val p = arr.getJSONObject(i)
-                val songs = p.optJSONArray("songs") ?: JSONArray()
-                Playlist(p.getString("id"), p.optString("title", "Playlist"),
-                    (0 until songs.length()).mapNotNull { songs.optLong(it, -1).takeIf { id -> id >= 0 } }.distinct())
+                val entry = arr.getJSONObject(i)
+                val songs = entry.optJSONArray("songs") ?: JSONArray()
+                Playlist(
+                    entry.getString("id"),
+                    entry.optString("title", "Playlist"),
+                    (0 until songs.length()).mapNotNull { songs.optLong(it, -1).takeIf { id -> id >= 0 } }.distinct(),
+                )
             }.getOrNull()
         }.distinctBy { it.id }
     }

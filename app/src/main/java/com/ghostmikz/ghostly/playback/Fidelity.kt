@@ -5,17 +5,14 @@ package com.ghostmikz.ghostly.playback
 import java.util.Locale
 
 /**
- * How much of the decoded music reaches the output unchanged, as a score out
- * of 100. It counts only what Ghostly itself knows it changes: the file's own
- * quality never costs points, and what Android does after a normal output
- * (its mixer, the phone's sound effects) can't be seen, so it isn't guessed at.
+ * How much of the decoded music reaches the output unchanged, out of 100. Counts only what Ghostly
+ * itself changes; what Android does afterwards can't be seen.
  */
 object Fidelity {
     data class Inputs(
         val route: AudioRoute.Kind = AudioRoute.Kind.PHONE,
-        /** Ghostly's own bit-perfect output has the music. */
         val bitPerfect: Boolean = false,
-        /** The bit-perfect output's own word that no sample was changed. */
+        /** The bit-perfect output confirmed that no sample was changed. */
         val transportExact: Boolean = false,
         val dacLimited: Boolean = false,
         val transport: String? = null,
@@ -26,7 +23,7 @@ object Fidelity {
         val sourceRateHz: Int? = null,
         val outputRateHz: Int? = null,
         val speedPercent: Int = 100,
-        /** Silence skipping is on and this output runs it (float output can't). */
+        /** Skipping is on and this output runs it (float output can't). */
         val skipSilence: Boolean = false,
     )
 
@@ -35,7 +32,6 @@ object Fidelity {
     data class Assessment(
         val score: Int,
         val grade: String,
-        /** Short name for the path the music takes. */
         val path: String,
         val detail: String,
         val deductions: List<Deduction>,
@@ -45,8 +41,11 @@ object Fidelity {
     fun assess(i: Inputs): Assessment {
         val deductions = buildList {
             if (i.bitPerfect) {
-                if (i.dacLimited) add(Deduction("Converted to a format the DAC takes", 12))
-                else if (!i.transportExact) add(Deduction("The output changed some samples", 12))
+                if (i.dacLimited) {
+                    add(Deduction("Converted to a format the DAC takes", 12))
+                } else if (!i.transportExact) {
+                    add(Deduction("The output changed some samples", 12))
+                }
             } else {
                 if (i.route == AudioRoute.Kind.BLUETOOTH) add(Deduction("Bluetooth compresses the music again", 12))
                 if (i.speedPercent != 100) add(Deduction("Speed ${speedText(i.speedPercent)} reshapes the sound", 8))
@@ -67,6 +66,7 @@ object Fidelity {
         val exact = i.bitPerfect && deductions.isEmpty() && i.transportExact
         val path = when {
             i.bitPerfect -> i.transport ?: "Bit-perfect"
+
             else -> when (i.route) {
                 AudioRoute.Kind.PHONE -> "Phone speaker"
                 AudioRoute.Kind.WIRED -> "Wired"
@@ -92,9 +92,7 @@ object Fidelity {
     }
 
     /** 44100 -> "44.1 kHz", 48000 -> "48 kHz". */
-    fun rateText(hz: Int): String =
-        "%.1f".format(Locale.ROOT, hz / 1000f).removeSuffix(".0") + " kHz"
+    fun rateText(hz: Int): String = "%.1f".format(Locale.ROOT, hz / 1000f).removeSuffix(".0") + " kHz"
 
-    private fun speedText(percent: Int): String =
-        (percent / 100.0).toString().trimEnd('0').trimEnd('.') + "x"
+    private fun speedText(percent: Int): String = (percent / 100.0).toString().trimEnd('0').trimEnd('.') + "x"
 }

@@ -1,7 +1,5 @@
-// Ported from BitChord's CrossfadeController (https://github.com/kushagrasinghx/BitChord, GPLv3):
-// its plain crossfade only. BitChord's Automix (beat analysis, filters, loop mixes,
-// tempo ease) is left out, so every branch that depended on it is gone too.
-@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+// Ported from BitChord's CrossfadeController (https://github.com/kushagrasinghx/BitChord, GPLv3).
+@file:androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 
 package com.ghostmikz.ghostly.playback
 
@@ -11,34 +9,27 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.ghostmikz.ghostly.data.Prefs
 import com.ghostmikz.ghostly.playback.bitperfect.BitPerfectOutput
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
- * Blends the end of one track into the start of the next, on two players.
- *
- * The incoming track always starts on the standby player, loaded with the whole
- * queue from the next item on, while the outgoing track plays out on the
- * session's player. The two are faded against each other with equal-power
- * curves (sin / cos, so their summed power stays level), and halfway through
- * the session moves to the incoming player ([onHandoff]): controllers only ever
- * see one player, which flips from the old track to the new one already
- * playing.
- *
- * Progress is read off the incoming player's own position rather than a timer,
- * so a pause freezes the blend where it is. A manual skip or seek never
- * crossfades: it ends a transition in progress ([bail]).
+ * Blends the end of one track into the start of the next, on two players. The incoming track starts
+ * on the standby player, loaded with the queue from the next item on, and halfway through the fade
+ * the session moves to it ([onHandoff]). Progress is read off the incoming player's position rather
+ * than a timer, so a pause freezes the blend. A manual skip or seek ends the transition ([bail]).
  */
 class CrossfadeController(
     private val scope: CoroutineScope,
@@ -50,8 +41,7 @@ class CrossfadeController(
     private enum class Phase { IDLE, ARMING, FADING, SLEEP_FADE, BAILING }
 
     /**
-     * A player's position between ExoPlayer's own reports, which arrive in steps:
-     * the last report plus the wall-clock time since, at the playback speed,
+     * ExoPlayer reports its position in steps, so this adds the wall-clock time since the last report,
      * capped so a stalled player isn't run on indefinitely.
      */
     private class PositionClock {
@@ -63,17 +53,17 @@ class CrossfadeController(
             player = null
         }
 
-        fun read(p: ExoPlayer): Double {
+        fun read(exoPlayer: ExoPlayer): Double {
             val now = System.nanoTime()
-            val position = p.currentPosition
-            if (p !== player || position != reported) {
-                seenAt = if (p === player) now - HALF_TICK_NANOS else now
-                player = p
+            val position = exoPlayer.currentPosition
+            if (exoPlayer !== player || position != reported) {
+                seenAt = if (exoPlayer === player) now - HALF_TICK_NANOS else now
+                player = exoPlayer
                 reported = position
             }
-            if (!p.isPlaying) return position.toDouble()
+            if (!exoPlayer.isPlaying) return position.toDouble()
             val since = (now - seenAt).coerceIn(0L, MAX_EXTRAPOLATION_NANOS)
-            return position + since / 1e6 * p.playbackParameters.speed
+            return position + since / 1e6 * exoPlayer.playbackParameters.speed
         }
     }
 
@@ -95,7 +85,7 @@ class CrossfadeController(
     private var tickerJob: Job? = null
     private var listeningTo: ExoPlayer? = null
 
-    /** The player currently held at its track end; see [holdAtEnd]. */
+    /** See [holdAtEnd]. */
     private var heldAtEnd: ExoPlayer? = null
     private var holdWanted = false
 
@@ -120,17 +110,18 @@ class CrossfadeController(
 
         override fun onPlayerError(error: PlaybackException) = bail()
 
-        // The queue was edited before the handoff (Play next, a move, a removal, a
-        // shuffle): the standby holds the old queue, so the edit would be undone or
-        // garbled at the handoff. Let this transition go; the next one copies afresh.
-        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+        // The standby holds the old queue, so an edit made before the handoff would be undone by it. Let
+        // this transition go; the next one copies afresh.
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED && !handedOff &&
                 (phase == Phase.ARMING || phase == Phase.FADING)
-            ) bail()
+            ) {
+                bail()
+            }
         }
 
-        // The held player reached its track end before the handoff: hand off now,
-        // or, with nothing to hand to, let it carry on into the next track.
+        // The held player reached its track end before the handoff: hand off now or, with nothing to hand
+        // to, let it carry on into the next track.
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (playWhenReady || reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) return
             val held = heldAtEnd ?: return
@@ -150,6 +141,7 @@ class CrossfadeController(
         if (handedOff) return
         when (phase) {
             Phase.ARMING -> bail()
+
             Phase.FADING -> {
                 val out = outgoing ?: return bail()
                 val into = incoming ?: return bail()
@@ -157,11 +149,12 @@ class CrossfadeController(
                 out.volume = 0f
                 handOff(out, into)
             }
+
             else -> Unit
         }
     }
 
-    /** Only the session's player is listened to: loading the standby must not read as a change. */
+    /** Only the session's player: loading the standby must not read as a change. */
     private fun listenTo(target: ExoPlayer) {
         if (listeningTo === target) return
         listeningTo?.removeListener(listener)
@@ -177,10 +170,13 @@ class CrossfadeController(
                 tick()
                 delay(
                     when (phase) {
-                        // Nothing to watch for with crossfade off: look in far less often.
+                        // Nothing to watch for with crossfade off.
                         Phase.IDLE -> if (configuredFadeMs() > 0L) IDLE_STEP_MS else OFF_STEP_MS
+
                         Phase.ARMING -> ARM_STEP_MS
+
                         Phase.FADING, Phase.SLEEP_FADE -> FADE_STEP_MS
+
                         Phase.BAILING -> BAIL_STEP_MS
                     },
                 )
@@ -203,14 +199,16 @@ class CrossfadeController(
     }
 
     private fun tick() {
-        // One rule covers focus loss, the sleep timer and the pause button: the
-        // other player follows the one the session is on.
+        // Covers focus loss, the sleep timer and the pause button: the other player follows the session's.
         if (phase == Phase.ARMING || phase == Phase.FADING) {
             val owner = if (handedOff) incoming else outgoing
-            // Only the session's player holds audio focus, so a call or a navigation
-            // prompt silences only it; the other would play on through it. A stop on
-            // the outgoing player, or "after this song" set mid-fade, ends it too.
-            if (owner != null && owner.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) return bail()
+            // Only the session's player holds audio focus, so a call silences only that one and the other would
+            // play on through it.
+            if (owner != null &&
+                owner.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+            ) {
+                return bail()
+            }
             if (!handedOff && outgoing?.playbackState == Player.STATE_IDLE) return bail()
             if (!handedOff && SleepTimer.afterTrack.value) return bail()
         }
@@ -248,7 +246,7 @@ class CrossfadeController(
         val fade = fadeFor(duration)
         if (fade <= 0L) return
         val remaining = duration - player.currentPosition
-        // "After this song": the track fades out and stops instead of handing on.
+        // "After this song": fade out and stop instead of handing on.
         if (SleepTimer.afterTrack.value) {
             if (remaining > fade) return
             beginSleepFadeOut(fade)
@@ -289,10 +287,9 @@ class CrossfadeController(
     }
 
     /**
-     * Stops the outgoing player at its track end. Without it ExoPlayer reads ahead
-     * into the next item, and removing that item at the handoff makes Media3 flush
-     * the sink, an audible dropout. Only set while the end is further away than
-     * Media3 can already have read ahead.
+     * Stops the outgoing player at its track end. Otherwise ExoPlayer reads ahead into the next item,
+     * and removing that item at the handoff flushes the sink with an audible dropout. Only set while
+     * the end is further away than Media3 can already have read.
      */
     private fun holdAtEnd(out: ExoPlayer) {
         if (heldAtEnd === out) return
@@ -326,7 +323,7 @@ class CrossfadeController(
         return (MEDIA3_READ_AHEAD_LIMIT_MS * speed).roundToLong() + HOLD_SAFETY_MS
     }
 
-    /** The unheld outgoing player has moved on to the next item after the handoff: keep it silent. */
+    /** The outgoing player moved on to the next item after the handoff, and has to stay silent. */
     private fun ranOn(out: ExoPlayer): Boolean =
         handedOff && outgoingItemIndex != C.INDEX_UNSET && out.currentMediaItemIndex != outgoingItemIndex
 
@@ -356,7 +353,7 @@ class CrossfadeController(
         if (handedOff) return
         reconcileQueue(out, into)
         Log.d(TAG, "handoff at in=${into.currentPosition}ms out=${out.currentPosition}ms")
-        // Repeat and shuffle may have changed since the standby was armed.
+        // May have changed since the standby was armed.
         into.repeatMode = out.repeatMode
         into.shuffleModeEnabled = out.shuffleModeEnabled
         listenTo(into)
@@ -378,7 +375,7 @@ class CrossfadeController(
     private fun driveFade() {
         val out = outgoing ?: return bail()
         val player = incoming ?: return bail()
-        // Capped by the incoming track too: its length is often unknown when the fade starts.
+        // The incoming track's length is often unknown when the fade starts.
         val remainingIncoming = player.duration
             .takeIf { it != C.TIME_UNSET && it > 0L }
             ?.coerceAtLeast(0L)
@@ -386,7 +383,7 @@ class CrossfadeController(
         val span = minOf(fadeMs, incomingCap).coerceAtLeast(1L)
         val elapsed = inClock.read(player).coerceAtLeast(0.0).toFloat()
         val incomingProgress = (elapsed / span).coerceIn(0f, 1f)
-        // The outgoing side must reach zero before its last sample, whatever the incoming says.
+        // The outgoing side must reach zero before its last sample.
         val outRemaining = out.duration.takeIf { it != C.TIME_UNSET && it > 0L }
             ?.minus(out.currentPosition)
         val endDrivenProgress = outRemaining?.let {
@@ -394,13 +391,12 @@ class CrossfadeController(
         } ?: 0f
         val progress = maxOf(incomingProgress, endDrivenProgress)
 
-        // Before the handoff a failure on the incoming player would otherwise go unheard.
+        // Before the handoff nothing else listens for a failure on the incoming player.
         if (!handedOff && player.playbackState == Player.STATE_IDLE) return bail()
 
         val rise = riseGain(progress)
         val fall = fallGain(progress)
-        // BitChord trims both sides in its DSP stage when they sum past full scale;
-        // here that headroom is folded into the faders.
+        // Keeps the sum of both sides under full scale.
         val trim = headroomFor(rise, fall)
         player.volume = rise * trim
         out.volume = if (ranOn(out)) 0f else fall * trim
@@ -461,7 +457,7 @@ class CrossfadeController(
             phase = Phase.IDLE
             return
         }
-        // Nothing audible from the standby yet: just put it away.
+        // Nothing audible from the standby yet.
         if (!handedOff && phase != Phase.FADING) {
             finish()
             return
@@ -474,7 +470,7 @@ class CrossfadeController(
 
     private fun leavingOnBail(): ExoPlayer? = if (handedOff) outgoing else incoming
 
-    /** The side being dropped ramps down over [BAIL_MS] rather than cutting off with a click. */
+    /** The dropped side ramps down over [BAIL_MS] rather than cutting off with a click. */
     private fun driveBail() {
         val leaving = leavingOnBail()
         if (leaving == null) {
@@ -511,11 +507,11 @@ class CrossfadeController(
     private fun stillWorthFading(): Boolean {
         val stillOn = configuredFadeMs() > 0L
         val out = outgoing ?: active()
-        // Repeat-one turned on while armed: never fade a track into the next one then.
+        // Repeat-one may have been turned on while armed.
         return stillOn && out.repeatMode != Player.REPEAT_MODE_ONE && out.hasNextMediaItem()
     }
 
-    /** A player off duty: empty, unheld and at full volume, ready to be the next standby. */
+    /** Leaves a player empty, unheld and at full volume, ready to be the next standby. */
     private fun retire(player: ExoPlayer) {
         player.stop()
         player.clearMediaItems()
@@ -523,11 +519,9 @@ class CrossfadeController(
         player.volume = 1f
     }
 
-    // Bit-perfect output carries one stream to the DAC, unchanged. A blend needs
-    // two, with gain on both, so the queue plays gapless instead (BitChord).
-    // Off from the moment the output is ready, not only once a stream is open:
-    // otherwise the standby player, pre-rolling a lossless track, would claim
-    // the DAC while a lossy track is still playing to it.
+    // Bit-perfect output carries a single unchanged stream, so the queue plays gapless instead. Off as
+    // soon as the output is ready, or the standby player would claim the DAC while another track is
+    // still playing to it.
     private fun configuredFadeMs(): Long =
         if (BitPerfectOutput.ready.value) 0L else Prefs.crossfadeSeconds.value * 1000L
 
@@ -538,11 +532,9 @@ class CrossfadeController(
         return minOf(configured, duration / 3).coerceAtLeast(0L)
     }
 
-    private fun riseGain(progress: Float): Float =
-        sin(progress.coerceIn(0f, 1f) * PI.toFloat() / 2f)
+    private fun riseGain(progress: Float): Float = sin(progress.coerceIn(0f, 1f) * PI.toFloat() / 2f)
 
-    private fun fallGain(progress: Float): Float =
-        cos(progress.coerceIn(0f, 1f) * PI.toFloat() / 2f)
+    private fun fallGain(progress: Float): Float = cos(progress.coerceIn(0f, 1f) * PI.toFloat() / 2f)
 
     /** At most 1.5 dB at the midpoint: a gain, not a limiter, so it never pumps. */
     private fun headroomFor(incomingGain: Float, outgoingGain: Float): Float {
@@ -554,6 +546,7 @@ class CrossfadeController(
         const val TAG = "GhostlyCrossfade"
         const val BAIL_MS = 120L
         const val ARM_LEAD_MS = 4_000L
+
         /** How far Media3 1.11 reads ahead; re-check on a Media3 upgrade. */
         const val MEDIA3_READ_AHEAD_LIMIT_MS = 10_000L
         const val HOLD_SAFETY_MS = 1_000L

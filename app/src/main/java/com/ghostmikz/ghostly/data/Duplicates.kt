@@ -3,9 +3,8 @@ package com.ghostmikz.ghostly.data
 import java.util.Locale
 
 /**
- * Finds songs stored more than once: the same title and main artist, with
- * download noise like "(Official Video)" or "feat. X" left out, and lengths
- * within a few seconds of each other (so a remix or live take stays apart).
+ * Finds songs stored more than once: the same title and main artist, ignoring noise like "(Official
+ * Video)", with lengths within a few seconds of each other, so a remix or live take stays apart.
  */
 object Duplicates {
     private const val LENGTH_SLACK_MS = 3_000L
@@ -15,11 +14,12 @@ object Duplicates {
         RegexOption.IGNORE_CASE,
     )
     private val FEAT = Regex("""[(\[]?\s*\b(feat\.?|ft\.?|featuring)\s[^)\]]*[)\]]?""", RegexOption.IGNORE_CASE)
-    private val ARTIST_SPLIT = Regex("""\s*(,|&|;|/|\sx\s|\sand\s|\bfeat\.?\s|\bft\.?\s|\bfeaturing\s)\s*""", RegexOption.IGNORE_CASE)
+    private val ARTIST_SPLIT =
+        Regex("""\s*(,|&|;|/|\sx\s|\sand\s|\bfeat\.?\s|\bft\.?\s|\bfeaturing\s)\s*""", RegexOption.IGNORE_CASE)
     private val CHANNEL = Regex("""(\s-\s*topic|vevo|\sofficial)$""", RegexOption.IGNORE_CASE)
     private val NOT_WORD = Regex("""[^\p{L}\p{N}]+""")
 
-    private fun words(s: String) = s.lowercase(Locale.ROOT).replace(NOT_WORD, " ").trim()
+    private fun words(text: String) = text.lowercase(Locale.ROOT).replace(NOT_WORD, " ").trim()
 
     private fun mainArtist(artist: String): String =
         if (artist == "Unknown artist") "" else words(artist.split(ARTIST_SPLIT).first().replace(CHANNEL, ""))
@@ -41,28 +41,29 @@ object Duplicates {
     }
 
     /** Groups of two or more copies, the best-sounding copy first in each, largest groups first. */
-    fun find(songs: List<Song>): List<List<Song>> =
-        songs.groupBy(::key)
-            .filterKeys { !it.endsWith("\u0000") }
-            .values.flatMap { sameName ->
-                if (sameName.size < 2) return@flatMap emptyList()
-                val runs = ArrayList<MutableList<Song>>()
-                sameName.sortedBy { it.durationMs }.forEach { s ->
-                    val run = runs.lastOrNull()
-                    if (run != null && s.durationMs - run.last().durationMs <= LENGTH_SLACK_MS) run += s
-                    else runs += mutableListOf(s)
+    fun find(songs: List<Song>): List<List<Song>> = songs.groupBy(::key)
+        .filterKeys { !it.endsWith("\u0000") }
+        .values.flatMap { sameName ->
+            if (sameName.size < 2) return@flatMap emptyList()
+            val runs = ArrayList<MutableList<Song>>()
+            sameName.sortedBy { it.durationMs }.forEach { song ->
+                val run = runs.lastOrNull()
+                if (run != null && song.durationMs - run.last().durationMs <= LENGTH_SLACK_MS) {
+                    run += song
+                } else {
+                    runs += mutableListOf(song)
                 }
-                runs.filter { it.size >= 2 }
             }
-            .sortedWith(compareByDescending<List<Song>> { it.size }.thenBy { it.first().title.lowercase(Locale.ROOT) })
+            runs.filter { it.size >= 2 }
+        }
+        .sortedWith(compareByDescending<List<Song>> { it.size }.thenBy { it.first().title.lowercase(Locale.ROOT) })
 
-    /** The copy to keep: a lossless file first, then the highest bitrate, then the biggest file. */
-    fun best(copies: List<Song>, info: Map<Long, MusicRepository.FileInfo>): Song =
-        copies.maxWith(
-            compareBy<Song> { info[it.id]?.format in LOSSLESS }
-                .thenBy { info[it.id]?.kbps ?: 0 }
-                .thenBy { info[it.id]?.bytes ?: 0L },
-        )
+    /** A lossless file first, then the highest bitrate, then the biggest file. */
+    fun best(copies: List<Song>, info: Map<Long, MusicRepository.FileInfo>): Song = copies.maxWith(
+        compareBy<Song> { info[it.id]?.format in LOSSLESS }
+            .thenBy { info[it.id]?.kbps ?: 0 }
+            .thenBy { info[it.id]?.bytes ?: 0L },
+    )
 
     private val LOSSLESS = setOf("FLAC", "WAV", "ALAC", "AIFF")
 }

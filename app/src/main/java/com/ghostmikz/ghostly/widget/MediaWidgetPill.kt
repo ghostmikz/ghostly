@@ -9,29 +9,23 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.os.Bundle
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import com.ghostmikz.ghostly.MainActivity
 import com.ghostmikz.ghostly.R
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.roundToInt
 
 /**
- * The 4×1 widget: a capsule with the cover in a circle, the track, and Like /
- * previous / play / next / Shuffle.
- *
- * Its own provider rather than a third size of [MediaWidget]: a different
- * shape with a different picture. It reads the same [MediaWidgetSnapshot],
- * shares the same [MediaWidgetActions], and draws two bitmaps through
- * [MediaWidgetArt] — the round cover, and the capsule's body, which is the cover
- * blurred to colour at the capsule's exact size.
+ * The 4×1 widget: a capsule with the cover in a circle, the track, and its buttons. Separate from
+ * [MediaWidget] because it draws a different picture, through [MediaWidgetArt].
  */
 class MediaWidgetPill : AppWidgetProvider() {
 
@@ -39,13 +33,8 @@ class MediaWidgetPill : AppWidgetProvider() {
         renderAsync(context, ids)
     }
 
-    /** A resize changes the capsule's width, and its body is drawn to size. */
-    override fun onAppWidgetOptionsChanged(
-        context: Context,
-        manager: AppWidgetManager,
-        id: Int,
-        newOptions: Bundle?,
-    ) {
+    /** The body is drawn to the capsule's size. */
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, newOptions: Bundle?) {
         renderAsync(context, intArrayOf(id))
     }
 
@@ -67,7 +56,7 @@ class MediaWidgetPill : AppWidgetProvider() {
 
     companion object {
 
-        /** Redraws every placed 4×1 widget. Called from [MediaWidget.refresh]. */
+        /** Called from [MediaWidget.refresh]. */
         internal fun refresh(context: Context) {
             val app = context.applicationContext
             scope.launch {
@@ -81,10 +70,8 @@ class MediaWidgetPill : AppWidgetProvider() {
         }
 
         /**
-         * Pushes the controls at once when either picture still has to be drawn,
-         * for the same reason [MediaWidget] does: a tap should be answered in a
-         * frame, not after a cover fetch. The disc is one size and shared; the
-         * body is per instance, because each can be a different width.
+         * Pushes the controls at once when a picture still has to be drawn, so a tap is answered right
+         * away. The disc is shared; each instance has its own body.
          */
         private suspend fun render(context: Context, ids: IntArray) {
             val manager = runCatching { AppWidgetManager.getInstance(context) }.getOrNull() ?: return
@@ -98,8 +85,7 @@ class MediaWidgetPill : AppWidgetProvider() {
                 val cachedDisc = key?.let { MediaWidgetArt.peekCircle(it, discPx) }
                 val cachedBody = key?.let { MediaWidgetArt.peekPill(it, widthPx, heightPx) }
                 if (cachedDisc == null || cachedBody == null) {
-                    // With what this widget last drew, not with nothing: a
-                    // RemoteViews replaces the whole tree. See MediaWidget.render.
+                    // With the last pictures, since a RemoteViews replaces the whole tree.
                     manager.push(id, views(context, snapshot, cachedDisc ?: lastDisc, cachedBody ?: lastBody[id]))
                 }
                 val drawn = withTimeoutOrNull(RENDER_TIMEOUT_MS) {
@@ -109,44 +95,35 @@ class MediaWidgetPill : AppWidgetProvider() {
                     disc to (cachedBody ?: MediaWidgetArt.pill(context, snapshot.artworkUrl, widthPx, heightPx, key))
                 } ?: continue
                 val (disc, body) = drawn
-                // A track with no cover, or one that failed, shows the
-                // placeholder disc rather than the previous track's picture.
+                // The placeholder, rather than the previous track's picture.
                 lastDisc = disc
                 lastBody[id] = body
-                // A newer render is on its way if the state changed meanwhile.
+                // A newer render is on its way.
                 if (MediaWidgetSnapshot.load(context) != snapshot) continue
                 manager.push(id, views(context, snapshot, disc, body))
             }
         }
 
-        /**
-         * The capsule's width in pixels: the widget's width for the orientation
-         * in force, as [MediaWidget.measure] reads it. The capsule is
-         * match_parent, so it is exactly this wide and the body bitmap lands
-         * 1:1 — its round ends stay round rather than being stretched.
-         */
+        /** The widget's width for the current orientation, so the body bitmap lands 1:1 and its ends stay round. */
         private fun widthPx(context: Context, manager: AppWidgetManager, id: Int): Int {
             val options = runCatching { manager.getAppWidgetOptions(id) }.getOrNull()
             val landscape =
                 context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            val widthDp = options?.getInt(
-                if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,
-            )?.takeIf { it > 0 } ?: FALLBACK_WIDTH_DP
+            val widthKey = if (landscape) {
+                AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
+            } else {
+                AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH
+            }
+            val widthDp = options?.getInt(widthKey)?.takeIf { it > 0 } ?: FALLBACK_WIDTH_DP
             return (widthDp * context.resources.displayMetrics.density).roundToInt().coerceIn(1, MAX_WIDTH_PX)
         }
 
-        private fun views(
-            context: Context,
-            snapshot: MediaWidgetSnapshot,
-            disc: Bitmap?,
-            body: Bitmap?,
-        ): RemoteViews {
+        private fun views(context: Context, snapshot: MediaWidgetSnapshot, disc: Bitmap?, body: Bitmap?): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_media_pill)
             disc?.let { views.setImageViewBitmap(R.id.widget_art, it) }
             body?.let {
                 views.setImageViewBitmap(R.id.widget_pill_bg, it)
-                // The translucent stand-in capsule would show through the
-                // body's own transparency and darken it unevenly.
+                // The stand-in capsule would show through the body's own transparency.
                 views.setInt(R.id.widget_pill_bg, "setBackgroundResource", 0)
             }
 
@@ -167,8 +144,7 @@ class MediaWidgetPill : AppWidgetProvider() {
                 R.id.widget_toggle,
                 context.getString(if (snapshot.isPlaying) R.string.widget_pause else R.string.widget_play),
             )
-            // Hidden rather than greyed, like the player's: the spacers either
-            // side of the transport share the room out evenly without it.
+            // Hidden rather than greyed, like the player's.
             views.setViewVisibility(R.id.widget_like, if (snapshot.canLike) View.VISIBLE else View.GONE)
             views.setImageViewResource(
                 R.id.widget_like,
@@ -207,8 +183,7 @@ class MediaWidgetPill : AppWidgetProvider() {
                     views.setOnClickPendingIntent(button, MediaWidgetActions.pendingIntent(context, action))
                 }
             } else {
-                // Nothing to control yet; every button opens the app instead.
-                // See MediaWidget.views.
+                // Nothing to control yet, so every button opens the app.
                 for ((button, _) in ACTIONS) {
                     views.setImageAlpha(button, ALPHA_DISABLED)
                     views.setOnClickPendingIntent(button, open)
@@ -217,10 +192,9 @@ class MediaWidgetPill : AppWidgetProvider() {
             return views
         }
 
-        private fun RemoteViews.setImageAlpha(viewId: Int, alpha: Int) =
-            setInt(viewId, "setImageAlpha", alpha)
+        private fun RemoteViews.setImageAlpha(viewId: Int, alpha: Int) = setInt(viewId, "setImageAlpha", alpha)
 
-        /** Same intent as [MediaWidget]'s, and why it has no action is explained there. */
+        /** See [MediaWidget] for why this has no action. */
         private fun openPlayer(context: Context, hasTrack: Boolean): PendingIntent {
             val intent = Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -247,17 +221,16 @@ class MediaWidgetPill : AppWidgetProvider() {
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-        /** The disc all instances currently show. @see render */
+        /** Shown by all instances. */
         @Volatile
         private var lastDisc: Bitmap? = null
 
-        /** The body each instance currently shows. @see render */
         private val lastBody = ConcurrentHashMap<Int, Bitmap>()
 
-        /** Four cells by the launcher's 70n − 30 arithmetic, for a host that hasn't said. */
+        /** Four cells, for a host that hasn't said. */
         private const val FALLBACK_WIDTH_DP = 250
 
-        /** Bounds the bitmap parcelled to the host on a tablet-wide instance. */
+        /** Limits the bitmap parcelled to the host on a tablet. */
         private const val MAX_WIDTH_PX = 1_600
 
         private const val RENDER_TIMEOUT_MS = 8_000L
@@ -265,8 +238,8 @@ class MediaWidgetPill : AppWidgetProvider() {
         private const val ALPHA_ENABLED = 255
         private const val ALPHA_DISABLED = 90
 
-        // Not 0: the service's notification opens MainActivity with request code 0, and
-        // PendingIntents that differ only in extras are one and the same.
+        // Not 0: the service's notification uses request code 0, and PendingIntents that differ only in
+        // extras are the same one.
         private const val REQUEST_OPEN_PLAYER = 1
     }
 }

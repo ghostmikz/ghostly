@@ -5,17 +5,16 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * The app's small JSON files (history, playlists): written whole and atomically
- * (AtomicFile syncs before it swaps the new copy in, so a power cut leaves the
- * old file, never half of a new one), on one background thread so writes keep
- * their order and never run on the main thread.
+ * The app's small JSON files, written atomically (a power cut leaves the old file, never half of a
+ * new one) and on one background thread, so writes keep their order.
  */
 internal object SafeFiles {
-    private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "ghostly-files").apply { isDaemon = true } }
+    private val writer =
+        Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "ghostly-files").apply { isDaemon = true } }
 
     /**
-     * The file's text, or null when it doesn't exist yet. A file that exists but
-     * can't be read is set aside first, since the next write replaces it.
+     * Null when the file doesn't exist yet. An unreadable file is set aside first, since the next write
+     * replaces it.
      */
     fun read(file: File): String? {
         val atomic = AtomicFile(file)
@@ -25,7 +24,7 @@ internal object SafeFiles {
             .getOrNull()
     }
 
-    /** Queues [text] to replace [file]; [text] is taken now, so later changes can't leak into it. */
+    /** [text] is taken now, so later changes can't leak into it. */
     fun write(file: File, text: String) {
         writer.execute {
             val atomic = AtomicFile(file)
@@ -39,10 +38,7 @@ internal object SafeFiles {
         }
     }
 
-    /**
-     * A file that exists but can't be read as ours is set aside, not overwritten,
-     * so whatever is in it can still be recovered by hand.
-     */
+    /** Keeps an unreadable file from being overwritten, so its contents can still be recovered by hand. */
     fun setAside(file: File) {
         runCatching { file.copyTo(File(file.path + ".unreadable"), overwrite = true) }
     }

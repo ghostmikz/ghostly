@@ -7,14 +7,16 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * Turns a window of samples into [bands] loudness levels from 0 to 1, spaced
- * like hearing is (evenly per octave), from [LOW_HZ] up to [HIGH_HZ].
- * Not thread-safe: one per visualizer, used from its frame loop.
+ * Turns samples into [bands] loudness levels from 0 to 1, evenly spaced per octave from [LOW_HZ] to
+ * [HIGH_HZ]. Not thread-safe.
  */
 class SpectrumAnalyzer(val size: Int = 2048, val bands: Int = 32) {
-    init { require(size >= 2 && size and (size - 1) == 0) { "size must be a power of two" } }
+    init {
+        require(size >= 2 && size and (size - 1) == 0) { "size must be a power of two" }
+    }
 
     private val window = FloatArray(size) { i -> (0.5 - 0.5 * cos(2 * PI * i / (size - 1))).toFloat() }
     private val re = FloatArray(size)
@@ -28,10 +30,9 @@ class SpectrumAnalyzer(val size: Int = 2048, val bands: Int = 32) {
     private val power = FloatArray(bands)
     val samples = FloatArray(size)
 
-    /** Clears the summed band power before a frame's outputs are added. */
+    /** Call before adding a frame's outputs. */
     fun begin() = power.fill(0f)
 
-    /** Adds [samples] (filled by the caller) at [volume] to this frame's band power. */
     fun add(volume: Float, sampleRate: Int) {
         for (i in 0 until size) {
             val j = reversed[i]
@@ -45,32 +46,31 @@ class SpectrumAnalyzer(val size: Int = 2048, val bands: Int = 32) {
         // Full-scale sine under a Hann window peaks at size / 4.
         val norm = 4f / size
         val gain = volume * volume
-        for (b in 0 until bands) {
-            val lo = LOW_HZ * ratio.pow(b.toFloat() / bands)
-            val hi = LOW_HZ * ratio.pow((b + 1).toFloat() / bands)
-            val first = max(1, (lo / binHz).toInt())
-            val last = max(first, min(size / 2 - 1, (hi / binHz).toInt()))
+        for (band in 0 until bands) {
+            val lowHz = LOW_HZ * ratio.pow(band.toFloat() / bands)
+            val highHz = LOW_HZ * ratio.pow((band + 1).toFloat() / bands)
+            val first = max(1, (lowHz / binHz).toInt())
+            val last = max(first, min(size / 2 - 1, (highHz / binHz).toInt()))
             var peak = 0f
             for (k in first..last) {
-                val m = (re[k] * re[k] + im[k] * im[k]) * norm * norm
-                if (m > peak) peak = m
+                val power = (re[k] * re[k] + im[k] * im[k]) * norm * norm
+                if (power > peak) peak = power
             }
-            power[b] += peak * gain
+            power[band] += peak * gain
         }
     }
 
     /**
-     * This frame's levels into [out]: decibels mapped so a typical song sits
-     * around a third of the height and loud moments reach most of it, with a
-     * gentle lift for the highs, which music always has less of.
+     * Decibels mapped so a typical song sits around a third of the height, with a gentle lift for the
+     * highs, which music always has less of.
      */
     fun levels(out: FloatArray) {
-        for (b in 0 until bands) {
-            val tilt = TILT_DB * b / (bands - 1)
-            val db = 10f * log10(power[b] + 1e-12f) + tilt
+        for (band in 0 until bands) {
+            val tilt = TILT_DB * band / (bands - 1)
+            val db = 10f * log10(power[band] + 1e-12f) + tilt
             val x = ((db - FLOOR_DB) / (CEILING_DB - FLOOR_DB)).coerceIn(0f, 1f)
-            // A curve, so a loud moment stands out from a merely busy one.
-            out[b] = x * kotlin.math.sqrt(x)
+            // A curve, so a loud moment stands out.
+            out[band] = x * sqrt(x)
         }
     }
 

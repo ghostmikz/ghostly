@@ -6,44 +6,39 @@
  */
 package com.ghostmikz.ghostly.ui.skins
 
-import androidx.compose.runtime.collectAsState
-import androidx.compose.foundation.background
-
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -56,8 +51,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -69,16 +64,20 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import com.ghostmikz.ghostly.data.Prefs
+import com.ghostmikz.ghostly.ui.lyrics.rememberIsForeground
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
@@ -88,8 +87,13 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
-// Keep the latest phases on the UI thread when the player leaves composition for Appearance.
+// Kept when the player leaves composition, so the record doesn't jump on return.
 private val lastRecordPhases = object : LinkedHashMap<String, Float>(8, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Float>?): Boolean = size > 8
 }
@@ -102,13 +106,16 @@ internal class RecordGeometry(
     mountTopInset: Int = 0,
     maxDiscBottom: Float? = null,
     landscape: Boolean = false,
-    /** Keeps all of a portrait disc and its arm on screen, for previews. */
+    /** Keeps the whole disc and its arm on screen, for previews. */
     wholeDisc: Boolean = false,
 ) {
     private val beside = (landscape && wholeDisc) || (!landscape && wholeDisc)
     val radius = if (landscape) {
-        if (wholeDisc) minOf(size.height * 0.48f, size.width * 0.405f)
-        else minOf(size.height * 0.56f, size.width * 0.62f)
+        if (wholeDisc) {
+            minOf(size.height * 0.48f, size.width * 0.405f)
+        } else {
+            minOf(size.height * 0.56f, size.width * 0.62f)
+        }
     } else {
         val widthFraction = if (wholeDisc) 0.405f else RECORD_WIDTH_FRACTION
         val base = minOf(size.width * widthFraction, size.height * RECORD_HEIGHT_FRACTION)
@@ -129,8 +136,7 @@ internal class RecordGeometry(
                 (center.y - radius * 0.62f).coerceAtLeast(unit * 0.13f),
             )
         } else if (landscape) {
-            // Portrait-style cropped close-up disc in landscape with the natural
-            // 1.24x tonearm reach anchored in the top-right corner of the vinyl pane.
+            // A cropped close-up in landscape, with the tonearm anchored in the top-right corner.
             pivot = Offset(
                 size.width * 0.89f,
                 maxOf(size.height * 0.14f, mountTopInset + unit * 0.088f).coerceAtMost(size.height * 0.35f),
@@ -177,7 +183,7 @@ private fun degrees(radians: Float) = radians * (180f / PI.toFloat())
 
 @Composable
 internal fun VinylArtwork(
-    artwork: androidx.compose.ui.graphics.ImageBitmap?,
+    artwork: ImageBitmap?,
     isPlaying: Boolean,
     shown: () -> Float,
     modifier: Modifier,
@@ -193,8 +199,8 @@ internal fun VinylArtwork(
     wholeDisc: Boolean = landscape,
 ) {
     val style = appearance
-    val reduced by com.ghostmikz.ghostly.data.Prefs.reduceAnimation.state.collectAsState()
-    val blurReduced by com.ghostmikz.ghostly.data.Prefs.reduceBlur.state.collectAsState()
+    val reduced by Prefs.reduceAnimation.state.collectAsState()
+    val blurReduced by Prefs.reduceBlur.state.collectAsState()
     var seeking by remember { mutableStateOf(false) }
     Box(modifier) {
         VinylDisc(
@@ -245,9 +251,9 @@ private fun bakeVinylWaxBitmap(
     val size = WAX_BITMAP_SIZE
     val bitmap = ImageBitmap(size, size)
     val canvas = ComposeCanvas(bitmap)
-    val r = size / 2f
-    val center = Offset(r, r)
-    val cache = buildVinylWaxCache(key.finish, key.albumKey, r, center, base, tint, darkTint, accent)
+    val radius = size / 2f
+    val center = Offset(radius, radius)
+    val cache = buildVinylWaxCache(key.finish, key.albumKey, radius, center, base, tint, darkTint, accent)
     val discClip = Path().apply { addOval(Rect(Offset.Zero, Size(size.toFloat(), size.toFloat()))) }
     CanvasDrawScope().draw(
         density = Density(1f),
@@ -256,7 +262,7 @@ private fun bakeVinylWaxBitmap(
         size = Size(size.toFloat(), size.toFloat()),
     ) {
         clipPath(discClip) {
-            drawVinylWax(key.finish, r, center, base, tint, darkTint, accent, key.hasArtwork, cache)
+            drawVinylWax(key.finish, radius, center, base, tint, darkTint, accent, key.hasArtwork, cache)
         }
     }
     synchronized(waxBitmapCache) {
@@ -265,12 +271,7 @@ private fun bakeVinylWaxBitmap(
     return bitmap
 }
 
-internal fun prebakeVinylWax(
-    style: VinylAppearance,
-    albumKey: String,
-    palette: Color,
-    hasArtwork: Boolean,
-) {
+internal fun prebakeVinylWax(style: VinylAppearance, albumKey: String, palette: Color, hasArtwork: Boolean) {
     if (style.finish.isRadiallySymmetric()) return
     if (style.finish == VinylFinish.PICTURE_DISC && hasArtwork) return
     val colors = resolveVinylColors(style, palette)
@@ -292,13 +293,15 @@ private fun VinylFinish.isRadiallySymmetric(): Boolean = when (this) {
     VinylFinish.TRANSLUCENT,
     VinylFinish.COLOR_IN_COLOR,
     VinylFinish.METALLIC,
-    VinylFinish.GOLD_RECORD -> true
+    VinylFinish.GOLD_RECORD,
+    -> true
+
     else -> false
 }
 
 @Composable
 internal fun VinylDisc(
-    artwork: androidx.compose.ui.graphics.ImageBitmap?,
+    artwork: ImageBitmap?,
     trackKey: String,
     style: VinylAppearance,
     palette: Color,
@@ -317,7 +320,7 @@ internal fun VinylDisc(
     wholeDisc: Boolean = false,
 ) {
     var rotation by remember(trackKey) { mutableFloatStateOf(lastRecordPhases[trackKey] ?: 0f) }
-    val foreground = com.ghostmikz.ghostly.ui.lyrics.rememberIsForeground()
+    val foreground = rememberIsForeground()
     val coverAngle: () -> Float = remember(trackKey) { { rotation } }
     val spinRate = remember(trackKey) { Animatable(if (spin) VINYL_SPIN_DEG_PER_SEC else 0f) }
     DisposableEffect(trackKey) {
@@ -348,22 +351,25 @@ internal fun VinylDisc(
     val tint = colors.tint
     val darkTint = colors.darkTint
     val accentColor = colors.accent
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    // Lock the pattern seed per track so async metadata backfills never regenerate the wax pattern.
+    val density = LocalDensity.current
+    // Locked per track, so late metadata never redraws the wax pattern.
     val stableSeed = remember(trackKey) { albumKey }
 
-    // Flatten textured/patterned wax into a single 640x640 ImageBitmap off the UI thread so
-    // rotating a textured vinyl draws 1 single GPU quad (zero vector DisplayList replay!).
+    // Flattened into one bitmap off the main thread, so a spinning textured record draws a single quad.
     val waxKey = remember(style.finish, stableSeed, base, tint, darkTint, accentColor, picture && artwork != null) {
-        if (staticPlatter || (picture && artwork != null)) null else WaxBitmapKey(
-            finish = style.finish,
-            albumKey = stableSeed,
-            baseValue = base.value,
-            tintValue = tint.value,
-            darkTintValue = darkTint.value,
-            accentValue = accentColor.value,
-            hasArtwork = picture && artwork != null,
-        )
+        if (staticPlatter || (picture && artwork != null)) {
+            null
+        } else {
+            WaxBitmapKey(
+                finish = style.finish,
+                albumKey = stableSeed,
+                baseValue = base.value,
+                tintValue = tint.value,
+                darkTintValue = darkTint.value,
+                accentValue = accentColor.value,
+                hasArtwork = picture && artwork != null,
+            )
+        }
     }
     val cachedNow = waxKey?.let { getCachedWaxBitmap(it) }
     var bakedWax by remember(trackKey) { mutableStateOf(cachedNow) }
@@ -389,48 +395,50 @@ internal fun VinylDisc(
         val radius = with(density) { geometry.radius.toDp() }
         val left = with(density) { (geometry.center.x - geometry.radius).toDp() }
         val top = with(density) { (geometry.center.y - geometry.radius).toDp() }
-        val at = Modifier.offset(x = left, y = top)
+        val discModifier = Modifier.offset(x = left, y = top)
             .wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(radius * 2)
         val label = radius * 0.516f
-        // Soft drop shadow behind the disc: dynamically softens, widens, and offsets while the
-        // vinyl is dropping down onto the platter, then tightens right underneath as it lands.
-        Box(Modifier.fillMaxSize().drawWithCache {
-            val g = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape, wholeDisc)
-            val baseShadowAt = g.center + Offset(g.radius * 0.024f, g.radius * 0.057f)
-            val baseOuter = (g.radius * 1.16f).coerceAtLeast(1f)
-            val restShadow = Brush.radialGradient(
-                0.84f to Color.Black.copy(alpha = 0.70f),
-                0.93f to Color.Black.copy(alpha = 0.19f), 1f to Color.Transparent,
-                center = baseShadowAt, radius = baseOuter,
-            )
-            onDrawBehind {
-                if (g.radius <= 0f) return@onDrawBehind
-                val elev = dropElevation().coerceIn(0f, 1f)
-                if (elev <= 0.001f) {
-                    drawCircle(restShadow, baseOuter, baseShadowAt)
-                } else {
-                    val shiftX = g.radius * 0.042f * elev
-                    val shiftY = g.radius * 0.075f * elev
-                    val scaleFactor = 1f + 0.09f * elev
-                    val shadowAlpha = (1f - 0.32f * elev).coerceIn(0.45f, 1f)
-                    translate(shiftX, shiftY) {
-                        scale(scaleFactor, scaleFactor, pivot = baseShadowAt) {
-                            drawCircle(restShadow, baseOuter, baseShadowAt, alpha = shadowAlpha)
+        // The shadow softens and widens while the disc drops onto the platter.
+        Box(
+            Modifier.fillMaxSize().drawWithCache {
+                val geometry = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape, wholeDisc)
+                val baseShadowAt = geometry.center + Offset(geometry.radius * 0.024f, geometry.radius * 0.057f)
+                val baseOuter = (geometry.radius * 1.16f).coerceAtLeast(1f)
+                val restShadow = Brush.radialGradient(
+                    0.84f to Color.Black.copy(alpha = 0.70f),
+                    0.93f to Color.Black.copy(alpha = 0.19f),
+                    1f to Color.Transparent,
+                    center = baseShadowAt,
+                    radius = baseOuter,
+                )
+                onDrawBehind {
+                    if (geometry.radius <= 0f) return@onDrawBehind
+                    val elev = dropElevation().coerceIn(0f, 1f)
+                    if (elev <= 0.001f) {
+                        drawCircle(restShadow, baseOuter, baseShadowAt)
+                    } else {
+                        val shiftX = geometry.radius * 0.042f * elev
+                        val shiftY = geometry.radius * 0.075f * elev
+                        val scaleFactor = 1f + 0.09f * elev
+                        val shadowAlpha = (1f - 0.32f * elev).coerceIn(0.45f, 1f)
+                        translate(shiftX, shiftY) {
+                            scale(scaleFactor, scaleFactor, pivot = baseShadowAt) {
+                                drawCircle(restShadow, baseOuter, baseShadowAt, alpha = shadowAlpha)
+                            }
                         }
                     }
                 }
-            }
-        })
-        // Single unbounded disc-sized container (2*radius x 2*radius) holds the drop-in transform
-        // directly (always 100% solid alpha so the drop shadow behind it never bleeds through).
+            },
+        )
+        // Holds the drop-in transform. Always opaque, so the shadow behind never shows through.
         Box(
-            at.graphicsLayer {
+            discModifier.graphicsLayer {
                 val elev = dropElevation().coerceIn(0f, 1f)
                 if (elev > 0.0005f) {
                     translationY = -elev * 36.dp.toPx()
-                    val s = 1f + elev * 0.05f
-                    scaleX = s
-                    scaleY = s
+                    val shadowScale = 1f + elev * 0.05f
+                    scaleX = shadowScale
+                    scaleY = shadowScale
                 }
             },
         ) {
@@ -438,45 +446,78 @@ internal fun VinylDisc(
             if (pictureCover) {
                 Box(
                     Modifier.fillMaxSize().then(
-                        if (labelPlacement == null) Modifier else Modifier.onGloballyPositioned {
-                            labelPlacement(it, coverAngle)
+                        if (labelPlacement == null) {
+                            Modifier
+                        } else {
+                            Modifier.onGloballyPositioned {
+                                labelPlacement(it, coverAngle)
+                            }
                         },
                     ),
                 ) {
-                    Box(Modifier.fillMaxSize().graphicsLayer {
-                        rotationZ = rotation
-                        alpha = coverAlpha()
-                    }) {
+                    Box(
+                        Modifier.fillMaxSize().graphicsLayer {
+                            rotationZ = rotation
+                            alpha = coverAlpha()
+                        },
+                    ) {
                         LayoutArtwork(artwork, Modifier.fillMaxSize().clip(CircleShape))
                     }
                 }
             }
             if (staticPlatter) {
-                // Radially symmetric finishes: wax + grooves flattened into ONE static Offscreen layer.
+                // Radially symmetric finishes don't need to spin, so wax and grooves are one static layer.
                 Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-                    Box(Modifier.fillMaxSize().drawWithCache {
-                        val r = size.minDimension / 2f
-                        val center = Offset(size.width / 2f, size.height / 2f)
-                        val cache = buildVinylWaxCache(style.finish, stableSeed, r, center, base, tint, darkTint, accentColor)
-                        val grooveCache = buildGrooveOverlayCache(center, r.coerceAtLeast(1f), 1.2.dp.toPx(), 2.2.dp.toPx())
-                        val gapStrokePx = 1.dp.toPx()
-                        val sheenStrokePx = 1.3.dp.toPx()
-                        val finish = style.finish
-                        val hasArt = artwork != null
-                        val discClip = Path().apply {
-                            if (r > 0f) addOval(Rect(center - Offset(r, r), Size(r * 2f, r * 2f)))
-                        }
-                        onDrawBehind {
-                            if (r <= 0f) return@onDrawBehind
-                            clipPath(discClip) {
-                                drawVinylWax(finish, r, center, base, tint, darkTint, accentColor, hasArt, cache)
+                    Box(
+                        Modifier.fillMaxSize().drawWithCache {
+                            val radius = size.minDimension / 2f
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val cache =
+                                buildVinylWaxCache(
+                                    style.finish,
+                                    stableSeed,
+                                    radius,
+                                    center,
+                                    base,
+                                    tint,
+                                    darkTint,
+                                    accentColor,
+                                )
+                            val grooveCache =
+                                buildGrooveOverlayCache(center, radius.coerceAtLeast(1f), 1.2.dp.toPx(), 2.2.dp.toPx())
+                            val gapStrokePx = 1.dp.toPx()
+                            val sheenStrokePx = 1.3.dp.toPx()
+                            val finish = style.finish
+                            val hasArt = artwork != null
+                            val discClip = Path().apply {
+                                if (radius >
+                                    0f
+                                ) {
+                                    addOval(Rect(center - Offset(radius, radius), Size(radius * 2f, radius * 2f)))
+                                }
                             }
-                            drawGrooveOverlay(center, r, false, grooveCache, gapStrokePx, sheenStrokePx)
-                        }
-                    })
+                            onDrawBehind {
+                                if (radius <= 0f) return@onDrawBehind
+                                clipPath(discClip) {
+                                    drawVinylWax(
+                                        finish,
+                                        radius,
+                                        center,
+                                        base,
+                                        tint,
+                                        darkTint,
+                                        accentColor,
+                                        hasArt,
+                                        cache,
+                                    )
+                                }
+                                drawGrooveOverlay(center, radius, false, grooveCache, gapStrokePx, sheenStrokePx)
+                            }
+                        },
+                    )
                 }
             } else {
-                // Patterned/textured finishes: rotate ONE flat 640x640 ImageBitmap quad!
+                // Patterned finishes rotate one flat bitmap.
                 if (!pictureCover) {
                     Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = rotation }) {
                         Canvas(Modifier.fillMaxSize()) {
@@ -484,29 +525,35 @@ internal fun VinylDisc(
                             if (bmp != null) {
                                 drawImage(
                                     image = bmp,
-                                    dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
+                                    dstSize = IntSize(
+                                        size.width.roundToInt().coerceAtLeast(1),
+                                        size.height.roundToInt().coerceAtLeast(1),
+                                    ),
                                 )
                             } else {
-                                val r = size.minDimension / 2f
-                                if (r > 0f) drawCircle(base, r, Offset(size.width / 2f, size.height / 2f))
+                                val radius = size.minDimension / 2f
+                                if (radius > 0f) drawCircle(base, radius, Offset(size.width / 2f, size.height / 2f))
                             }
                         }
                     }
                 }
-                // Static grooves in ONE disc-sized Offscreen layer above the rotating flat wax image.
+                // The grooves stay still above the rotating wax.
                 Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-                    Box(Modifier.fillMaxSize().drawWithCache {
-                        val r = size.minDimension / 2f
-                        val center = Offset(size.width / 2f, size.height / 2f)
-                        val grooveCache = buildGrooveOverlayCache(center, r.coerceAtLeast(1f), 1.2.dp.toPx(), 2.2.dp.toPx())
-                        val gapStrokePx = 1.dp.toPx()
-                        val sheenStrokePx = 1.3.dp.toPx()
-                        val isPicture = pictureCover
-                        onDrawBehind {
-                            if (r <= 0f) return@onDrawBehind
-                            drawGrooveOverlay(center, r, isPicture, grooveCache, gapStrokePx, sheenStrokePx)
-                        }
-                    })
+                    Box(
+                        Modifier.fillMaxSize().drawWithCache {
+                            val radius = size.minDimension / 2f
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val grooveCache =
+                                buildGrooveOverlayCache(center, radius.coerceAtLeast(1f), 1.2.dp.toPx(), 2.2.dp.toPx())
+                            val gapStrokePx = 1.dp.toPx()
+                            val sheenStrokePx = 1.3.dp.toPx()
+                            val isPicture = pictureCover
+                            onDrawBehind {
+                                if (radius <= 0f) return@onDrawBehind
+                                drawGrooveOverlay(center, radius, isPicture, grooveCache, gapStrokePx, sheenStrokePx)
+                            }
+                        },
+                    )
                 }
             }
             if (!pictureCover) {
@@ -515,56 +562,86 @@ internal fun VinylDisc(
                         .align(Alignment.Center)
                         .size(label * 2)
                         .then(
-                            if (labelPlacement == null) Modifier else Modifier.onGloballyPositioned {
-                                labelPlacement(it, coverAngle)
+                            if (labelPlacement == null) {
+                                Modifier
+                            } else {
+                                Modifier.onGloballyPositioned {
+                                    labelPlacement(it, coverAngle)
+                                }
                             },
                         ),
                 ) {
-                    Box(Modifier.fillMaxSize().graphicsLayer {
-                        rotationZ = rotation
-                        alpha = coverAlpha()
-                    }) {
+                    Box(
+                        Modifier.fillMaxSize().graphicsLayer {
+                            rotationZ = rotation
+                            alpha = coverAlpha()
+                        },
+                    ) {
                         LayoutArtwork(artwork, Modifier.fillMaxSize().clip(CircleShape))
                     }
                     Canvas(Modifier.fillMaxSize()) {
-                        val lr = size.minDimension / 2f
-                        val lc = Offset(size.width / 2f, size.height / 2f)
-                        drawCircle(Color.Black.copy(alpha = 0.28f), lr - 0.8f, lc, style = Stroke(1.6f))
-                        drawCircle(Color.White.copy(alpha = 0.14f), lr * 0.94f, lc, style = Stroke(1f))
+                        val labelRadius = size.minDimension / 2f
+                        val labelCenter = Offset(size.width / 2f, size.height / 2f)
+                        drawCircle(
+                            Color.Black.copy(alpha = 0.28f),
+                            labelRadius - 0.8f,
+                            labelCenter,
+                            style = Stroke(1.6f),
+                        )
+                        drawCircle(
+                            Color.White.copy(alpha = 0.14f),
+                            labelRadius * 0.94f,
+                            labelCenter,
+                            style = Stroke(1f),
+                        )
                     }
                 }
             }
         }
-        // Lightweight dynamic needle-tip highlight arc (decoupled from the static groove layer so
-        // 500ms progress ticks never invalidate or redraw the vinyl grooves).
-        Box(Modifier.fillMaxSize().drawWithCache {
-            val g = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape, wholeDisc)
-            val c = g.center
-            val idleLight = Brush.sweepGradient(
-                0f to Color.Transparent, 0.034f to Color.White.copy(alpha = 0.16f),
-                0.073f to Color.Transparent, 1f to Color.Transparent, center = c,
-            )
-            val seekingLight = Brush.sweepGradient(
-                0f to Color.Transparent, 0.034f to Color.White.copy(alpha = 0.43f),
-                0.073f to Color.Transparent, 1f to Color.Transparent, center = c,
-            )
-            val idleStroke = Stroke(1.dp.toPx())
-            val seekingStroke = Stroke(2.dp.toPx())
-            onDrawBehind {
-                if (g.radius <= 0f) return@onDrawBehind
-                if (dropElevation() > 0.05f) return@onDrawBehind
-                val p = shown().coerceIn(0f, 1f)
-                val tip = g.tip(p)
-                val activeRadius = (tip - c).getDistance()
-                val tipAngle = degrees(atan2(tip.y - c.y, tip.x - c.x))
-                val isSeeking = seeking()
-                val light = if (isSeeking) seekingLight else idleLight
-                rotate(tipAngle - 12f, c) {
-                    drawArc(light, 0f, 26f, false, c - Offset(activeRadius, activeRadius),
-                        Size(activeRadius * 2, activeRadius * 2), style = if (isSeeking) seekingStroke else idleStroke)
+        // Separate from the grooves, so progress ticks never redraw them.
+        Box(
+            Modifier.fillMaxSize().drawWithCache {
+                val geometry = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape, wholeDisc)
+                val discCenter = geometry.center
+                val idleLight = Brush.sweepGradient(
+                    0f to Color.Transparent,
+                    0.034f to Color.White.copy(alpha = 0.16f),
+                    0.073f to Color.Transparent,
+                    1f to Color.Transparent,
+                    center = discCenter,
+                )
+                val seekingLight = Brush.sweepGradient(
+                    0f to Color.Transparent,
+                    0.034f to Color.White.copy(alpha = 0.43f),
+                    0.073f to Color.Transparent,
+                    1f to Color.Transparent,
+                    center = discCenter,
+                )
+                val idleStroke = Stroke(1.dp.toPx())
+                val seekingStroke = Stroke(2.dp.toPx())
+                onDrawBehind {
+                    if (geometry.radius <= 0f) return@onDrawBehind
+                    if (dropElevation() > 0.05f) return@onDrawBehind
+                    val progress = shown().coerceIn(0f, 1f)
+                    val tip = geometry.tip(progress)
+                    val activeRadius = (tip - discCenter).getDistance()
+                    val tipAngle = degrees(atan2(tip.y - discCenter.y, tip.x - discCenter.x))
+                    val isSeeking = seeking()
+                    val light = if (isSeeking) seekingLight else idleLight
+                    rotate(tipAngle - 12f, discCenter) {
+                        drawArc(
+                            light,
+                            0f,
+                            26f,
+                            false,
+                            discCenter - Offset(activeRadius, activeRadius),
+                            Size(activeRadius * 2, activeRadius * 2),
+                            style = if (isSeeking) seekingStroke else idleStroke,
+                        )
+                    }
                 }
-            }
-        })
+            },
+        )
     }
 }
 
@@ -586,7 +663,9 @@ private fun resolveVinylColors(style: VinylAppearance, palette: Color): VinylCol
         VinylColorMode.CUSTOM -> Color(style.customColor)
     }
     val neutral = colorMode == VinylColorMode.BLACK || raw == Color.Unspecified || raw == Color.White
-    val base = if (neutral) Color(0xFF17181A) else {
+    val base = if (neutral) {
+        Color(0xFF17181A)
+    } else {
         lerp(raw.copy(alpha = 1f), Color(0xFF141416), if (raw.luminance() > 0.55f) 0.34f else 0.16f)
     }
     val customTint = style.secondaryColor.takeIf { colorMode == VinylColorMode.CUSTOM }
@@ -596,16 +675,12 @@ private fun resolveVinylColors(style: VinylAppearance, palette: Color): VinylCol
     return VinylColors(base, tint, darkTint, accent)
 }
 
-private class VinylWaxCache(
-    val swirlPaths: List<Path>,
-    val spots: List<Pair<Offset, Float>>,
-    val haze: List<Brush>,
-)
+private class VinylWaxCache(val swirlPaths: List<Path>, val spots: List<Pair<Offset, Float>>, val haze: List<Brush>)
 
 private fun buildVinylWaxCache(
     finish: VinylFinish,
     seedKey: String,
-    r: Float,
+    radius: Float,
     center: Offset,
     base: Color,
     tint: Color,
@@ -617,19 +692,19 @@ private fun buildVinylWaxCache(
         List(if (finish == VinylFinish.SWIRL) 14 else 22) { i ->
             val marble = finish == VinylFinish.MARBLED
             val phase = random.nextFloat() * 6.283f
-            val offset = (i - 10) * r * (0.082f + random.nextFloat() * 0.036f)
-            val amplitude = r * (0.06f + random.nextFloat() * 0.16f)
-            val start = phase * 0.36f + offset / r.coerceAtLeast(1f)
+            val offset = (i - 10) * radius * (0.082f + random.nextFloat() * 0.036f)
+            val amplitude = radius * (0.06f + random.nextFloat() * 0.16f)
+            val start = phase * 0.36f + offset / radius.coerceAtLeast(1f)
             val points = List(65) { step ->
                 val t = step / 64f
                 if (marble) {
-                    val x = (t * 2.55f - 1.275f) * r
+                    val x = (t * 2.55f - 1.275f) * radius
                     val y = offset + sin(t * 7.5f + phase) * amplitude +
                         sin(t * 18f + phase * 1.6f) * amplitude * 0.28f
                     val angle = 0.52f + (i % 3) * 0.08f
                     center + Offset(x * cos(angle) - y * sin(angle), x * sin(angle) + y * cos(angle))
                 } else {
-                    val distance = r * (0.24f + t * 0.90f) +
+                    val distance = radius * (0.24f + t * 0.90f) +
                         sin(t * 8.5f + phase) * amplitude * 0.24f
                     polar(center, distance, start + t * (3.5f + sin(phase) * 1.0f))
                 }
@@ -644,7 +719,9 @@ private fun buildVinylWaxCache(
                 lineTo(points.last().x, points.last().y)
             }
         }
-    } else emptyList()
+    } else {
+        emptyList()
+    }
     val spotCount = when (finish) {
         VinylFinish.GLITTER, VinylFinish.GALAXY -> 150
         VinylFinish.SPLATTER -> 110
@@ -652,12 +729,12 @@ private fun buildVinylWaxCache(
         else -> 0
     }
     val spots = List(spotCount) {
-        val radial = r * (0.48f + 0.54f * random.nextFloat())
+        val radial = radius * (0.48f + 0.54f * random.nextFloat())
         polar(center, radial, random.nextFloat() * 6.283f) to (0.14f + random.nextFloat())
     }
     val hazeCount = if (finish == VinylFinish.SMOKED || finish == VinylFinish.GALAXY) 11 else 0
     val haze = List(hazeCount) { i ->
-        val pt = polar(center, r * (0.58f + random.nextFloat() * 0.34f), random.nextFloat() * 6.283f)
+        val point = polar(center, radius * (0.58f + random.nextFloat() * 0.34f), random.nextFloat() * 6.283f)
         val ink = when {
             finish == VinylFinish.SMOKED -> if (i % 3 == 0) lerp(darkTint, Color.Black, 0.35f) else darkTint
             i % 3 == 0 -> tint
@@ -666,8 +743,8 @@ private fun buildVinylWaxCache(
         }
         Brush.radialGradient(
             listOf(ink.copy(alpha = if (finish == VinylFinish.SMOKED) 0.72f else 0.78f), ink.copy(alpha = 0f)),
-            pt,
-            (r * (0.36f + (i % 3) * 0.08f)).coerceAtLeast(1f),
+            point,
+            (radius * (0.36f + (i % 3) * 0.08f)).coerceAtLeast(1f),
         )
     }
     return VinylWaxCache(swirlPaths, spots, haze)
@@ -675,7 +752,7 @@ private fun buildVinylWaxCache(
 
 private fun DrawScope.drawVinylWax(
     finish: VinylFinish,
-    r: Float,
+    radius: Float,
     center: Offset,
     base: Color,
     tint: Color,
@@ -691,7 +768,7 @@ private fun DrawScope.drawVinylWax(
         VinylFinish.PICTURE_DISC -> if (hasArtwork) Color.Transparent else base
         else -> base
     }
-    drawCircle(baseFill, r, center)
+    drawCircle(baseFill, radius, center)
     when (finish) {
         VinylFinish.TRANSLUCENT, VinylFinish.SMOKED -> {
             drawCircle(
@@ -702,15 +779,16 @@ private fun DrawScope.drawVinylWax(
                     0.96f to tint.copy(alpha = 0.46f),
                     1f to base.copy(alpha = 0.78f),
                     center = center,
-                    radius = r,
+                    radius = radius,
                 ),
-                r,
+                radius,
                 center,
             )
             if (finish == VinylFinish.SMOKED) {
                 for (cloud in cache.haze) drawRect(cloud)
             }
         }
+
         VinylFinish.MARBLED, VinylFinish.SWIRL -> {
             for ((i, path) in cache.swirlPaths.withIndex()) {
                 val ink = when (i % 3) {
@@ -719,25 +797,31 @@ private fun DrawScope.drawVinylWax(
                     else -> lerp(tint, accent, 0.5f)
                 }
                 val width = if (finish == VinylFinish.MARBLED) 0.008f else 0.034f
-                val band = r * width * (1 + i % 4)
+                val band = radius * width * (1 + i % 4)
                 drawPath(path, ink.copy(alpha = 0.14f), style = Stroke(band * 2.5f, cap = StrokeCap.Round))
                 drawPath(path, ink.copy(alpha = 0.34f + (i % 3) * 0.11f), style = Stroke(band, cap = StrokeCap.Round))
             }
         }
+
         VinylFinish.GALAXY -> {
-            drawCircle(darkTint, r, center)
+            drawCircle(darkTint, radius, center)
             for (cloud in cache.haze) drawRect(cloud)
             for ((point, amount) in cache.spots) {
                 val starColor = if (amount > 0.85f) lerp(tint, Color.White, 0.75f) else Color.White
-                drawCircle(starColor.copy(alpha = (0.58f * amount).coerceAtMost(0.9f)), r * 0.0036f * amount, point)
+                drawCircle(
+                    starColor.copy(alpha = (0.58f * amount).coerceAtMost(0.9f)),
+                    radius * 0.0036f * amount,
+                    point,
+                )
             }
         }
+
         VinylFinish.SPLATTER, VinylFinish.GLITTER -> {
             val glitter = finish == VinylFinish.GLITTER
             for ((point, amount) in cache.spots) {
                 if (glitter) {
                     val sparkle = lerp(tint, Color.White, 0.72f).copy(alpha = (amount * 0.85f).coerceAtMost(0.95f))
-                    val fleck = r * 0.0065f * amount
+                    val fleck = radius * 0.0065f * amount
                     drawCircle(sparkle, fleck, point)
                     if (amount > 0.82f) {
                         drawCircle(Color.White.copy(alpha = 0.75f), fleck * 0.45f, point)
@@ -749,20 +833,29 @@ private fun DrawScope.drawVinylWax(
                         else -> darkTint
                     }
                     val angle = atan2(point.y - center.y, point.x - center.x)
-                    val end = polar(point, r * 0.105f * amount * amount, angle + (amount - 0.6f) * 0.55f)
-                    drawLine(ink.copy(alpha = 0.18f), point, end, r * 0.034f * amount, StrokeCap.Round)
-                    drawLine(ink.copy(alpha = 0.82f), point, end, r * 0.014f * amount, StrokeCap.Round)
-                    drawCircle(ink.copy(alpha = 0.72f), r * 0.015f * amount, point)
+                    val end = polar(point, radius * 0.105f * amount * amount, angle + (amount - 0.6f) * 0.55f)
+                    drawLine(ink.copy(alpha = 0.18f), point, end, radius * 0.034f * amount, StrokeCap.Round)
+                    drawLine(ink.copy(alpha = 0.82f), point, end, radius * 0.014f * amount, StrokeCap.Round)
+                    drawCircle(ink.copy(alpha = 0.72f), radius * 0.015f * amount, point)
                 }
             }
         }
+
         VinylFinish.SPLIT -> {
-            drawArc(lerp(base, tint, 0.90f), 21f, 180f, true, topLeft = center - Offset(r, r), size = Size(r * 2f, r * 2f))
+            drawArc(
+                lerp(base, tint, 0.90f),
+                21f,
+                180f,
+                true,
+                topLeft = center - Offset(radius, radius),
+                size = Size(radius * 2f, radius * 2f),
+            )
             val seamRad = 21f * (PI / 180f).toFloat()
-            val seamA = polar(center, r, seamRad)
-            val seamB = polar(center, r, seamRad + PI.toFloat())
-            drawLine(lerp(base, tint, 0.5f).copy(alpha = 0.45f), seamA, seamB, r * 0.025f)
+            val seamA = polar(center, radius, seamRad)
+            val seamB = polar(center, radius, seamRad + PI.toFloat())
+            drawLine(lerp(base, tint, 0.5f).copy(alpha = 0.45f), seamA, seamB, radius * 0.025f)
         }
+
         VinylFinish.COLOR_IN_COLOR -> {
             drawCircle(
                 Brush.radialGradient(
@@ -771,50 +864,59 @@ private fun DrawScope.drawVinylWax(
                     0.74f to lerp(tint, base, 0.5f).copy(alpha = 0.35f),
                     0.80f to Color.Transparent,
                     center = center,
-                    radius = r,
+                    radius = radius,
                 ),
-                r,
+                radius,
                 center,
             )
         }
+
         VinylFinish.SHIMMER, VinylFinish.METALLIC -> {
             val strong = finish == VinylFinish.METALLIC
             drawCircle(
-                if (strong) Brush.sweepGradient(
-                    0f to darkTint, 0.12f to tint, 0.22f to lerp(tint, Color.White, 0.35f), 0.30f to base,
-                    0.42f to darkTint, 0.60f to tint, 0.72f to lerp(tint, Color.White, 0.3f), 0.82f to base,
-                    1f to darkTint, center = center,
-                ) else Brush.linearGradient(
-                    listOf(
-                        darkTint,
-                        tint.copy(alpha = 0.22f),
-                        lerp(tint, Color.White, 0.28f).copy(alpha = 0.76f),
-                        base.copy(alpha = 0.52f),
-                        accent.copy(alpha = 0.46f),
-                    ),
-                    start = center + Offset(-r, r),
-                    end = center + Offset(r, -r),
-                ),
-                r,
+                if (strong) {
+                    Brush.sweepGradient(
+                        0f to darkTint, 0.12f to tint, 0.22f to lerp(tint, Color.White, 0.35f), 0.30f to base,
+                        0.42f to darkTint, 0.60f to tint, 0.72f to lerp(tint, Color.White, 0.3f), 0.82f to base,
+                        1f to darkTint, center = center,
+                    )
+                } else {
+                    Brush.linearGradient(
+                        listOf(
+                            darkTint,
+                            tint.copy(alpha = 0.22f),
+                            lerp(tint, Color.White, 0.28f).copy(alpha = 0.76f),
+                            base.copy(alpha = 0.52f),
+                            accent.copy(alpha = 0.46f),
+                        ),
+                        start = center + Offset(-radius, radius),
+                        end = center + Offset(radius, -radius),
+                    )
+                },
+                radius,
                 center,
             )
-            if (!strong) for ((point, amount) in cache.spots) {
-                drawCircle(Color.White.copy(alpha = 0.24f * amount), r * 0.005f * amount, point)
+            if (!strong) {
+                for ((point, amount) in cache.spots) {
+                    drawCircle(Color.White.copy(alpha = 0.24f * amount), radius * 0.005f * amount, point)
+                }
             }
         }
+
         VinylFinish.PINWHEEL -> {
             val wedges = 12
             val sweep = 360f / wedges
-            val topLeft = center - Offset(r, r)
-            val box = Size(r * 2f, r * 2f)
+            val topLeft = center - Offset(radius, radius)
+            val box = Size(radius * 2f, radius * 2f)
             for (i in 0 until wedges) {
                 val wedgeColor = if (i % 2 == 0) base else lerp(base, tint, 0.88f)
                 drawArc(wedgeColor, i * sweep, sweep + 0.6f, true, topLeft = topLeft, size = box)
             }
         }
+
         VinylFinish.TRI_COLOR -> {
-            val topLeft = center - Offset(r, r)
-            val box = Size(r * 2f, r * 2f)
+            val topLeft = center - Offset(radius, radius)
+            val box = Size(radius * 2f, radius * 2f)
             val c1 = base
             val c2 = lerp(base, tint, 0.86f)
             val c3 = lerp(darkTint, accent, 0.58f)
@@ -822,6 +924,7 @@ private fun DrawScope.drawVinylWax(
             drawArc(c2, 90f, 120.8f, true, topLeft = topLeft, size = box)
             drawArc(c3, 210f, 120.8f, true, topLeft = topLeft, size = box)
         }
+
         VinylFinish.GOLD_RECORD -> {
             drawCircle(
                 Brush.sweepGradient(
@@ -838,25 +941,27 @@ private fun DrawScope.drawVinylWax(
                     1.00f to darkTint,
                     center = center,
                 ),
-                r,
+                radius,
                 center,
             )
         }
+
         VinylFinish.PICTURE_DISC -> {
-            drawCircle(Color.White.copy(alpha = 0.12f), r * 0.985f, center, style = Stroke(r * 0.03f))
+            drawCircle(Color.White.copy(alpha = 0.12f), radius * 0.985f, center, style = Stroke(radius * 0.03f))
         }
+
         VinylFinish.PLAIN -> Unit
     }
 }
 
-private class GrooveOverlayCache(
-    val sheen: Brush,
-    val bands: Brush,
-    val fine: Brush,
-    val rimSheen: Brush,
-)
+private class GrooveOverlayCache(val sheen: Brush, val bands: Brush, val fine: Brush, val rimSheen: Brush)
 
-private fun buildGrooveOverlayCache(center: Offset, radius: Float, finePeriodPx: Float, bandWidthPx: Float): GrooveOverlayCache {
+private fun buildGrooveOverlayCache(
+    center: Offset,
+    radius: Float,
+    finePeriodPx: Float,
+    bandWidthPx: Float,
+): GrooveOverlayCache {
     val sheen = Brush.sweepGradient(
         0.00f to Color.Transparent,
         0.10f to Color.Black.copy(alpha = 0.24f),
@@ -901,65 +1006,85 @@ private fun buildGrooveOverlayCache(center: Offset, radius: Float, finePeriodPx:
 }
 
 private fun DrawScope.drawGrooveOverlay(
-    c: Offset,
-    r: Float,
+    discCenter: Offset,
+    radius: Float,
     pictureCover: Boolean,
     cache: GrooveOverlayCache,
     gapStrokePx: Float = 1.dp.toPx(),
     sheenStrokePx: Float = 1.3.dp.toPx(),
 ) {
     val grooveAlpha = if (pictureCover) 0.58f else 1f
-    val band = Stroke(r * 0.415f)
-    drawCircle(cache.sheen, r * 0.755f, c, alpha = grooveAlpha, style = band)
-    drawCircle(cache.bands, r * 0.755f, c, alpha = grooveAlpha, style = band)
-    drawCircle(cache.fine, r * 0.755f, c, alpha = grooveAlpha, style = band)
+    val band = Stroke(radius * 0.415f)
+    drawCircle(cache.sheen, radius * 0.755f, discCenter, alpha = grooveAlpha, style = band)
+    drawCircle(cache.bands, radius * 0.755f, discCenter, alpha = grooveAlpha, style = band)
+    drawCircle(cache.fine, radius * 0.755f, discCenter, alpha = grooveAlpha, style = band)
     val gapStroke = Stroke(gapStrokePx)
     val sheenStroke = Stroke(sheenStrokePx)
     for (i in 0..5) {
         val gap = 0.585f + i * 0.064f
-        drawCircle(Color.Black.copy(alpha = 0.30f * grooveAlpha), r * gap, c, style = gapStroke)
-        drawCircle(cache.sheen, r * (gap + 0.004f), c, alpha = grooveAlpha, style = sheenStroke)
+        drawCircle(Color.Black.copy(alpha = 0.30f * grooveAlpha), radius * gap, discCenter, style = gapStroke)
+        drawCircle(cache.sheen, radius * (gap + 0.004f), discCenter, alpha = grooveAlpha, style = sheenStroke)
     }
-    drawCircle(Color.Black.copy(alpha = 0.42f * grooveAlpha), r * 0.534f, c, style = Stroke(r * 0.042f))
-    drawCircle(Color.Black.copy(alpha = 0.72f), r * 0.992f, c, style = Stroke(r * 0.015f))
-    drawCircle(cache.rimSheen, r * 0.985f, c, style = Stroke(r * 0.014f))
+    drawCircle(
+        Color.Black.copy(alpha = 0.42f * grooveAlpha),
+        radius * 0.534f,
+        discCenter,
+        style = Stroke(radius * 0.042f),
+    )
+    drawCircle(Color.Black.copy(alpha = 0.72f), radius * 0.992f, discCenter, style = Stroke(radius * 0.015f))
+    drawCircle(cache.rimSheen, radius * 0.985f, discCenter, style = Stroke(radius * 0.014f))
 }
 
-/** Mini circular vinyl preview used in the revamped Vinyl Appearance Studio. */
 @Composable
 internal fun VinylFinishSwatch(
     appearance: VinylAppearance,
     palette: Color,
-    artwork: androidx.compose.ui.graphics.ImageBitmap?,
+    artwork: ImageBitmap?,
     modifier: Modifier = Modifier,
 ) {
     val colors = resolveVinylColors(appearance, palette)
     val picture = appearance.finish == VinylFinish.PICTURE_DISC && artwork != null
-    Box(modifier.graphicsLayer { shape = CircleShape; clip = true }, contentAlignment = Alignment.Center) {
+    Box(
+        modifier.graphicsLayer {
+            shape = CircleShape
+            clip = true
+        },
+        contentAlignment = Alignment.Center,
+    ) {
         if (picture) {
             LayoutArtwork(artwork, Modifier.fillMaxSize())
         }
         Canvas(Modifier.fillMaxSize()) {
-            val r = size.minDimension / 2f
-            val c = Offset(size.width / 2f, size.height / 2f)
-            if (r <= 0f) return@Canvas
+            val radius = size.minDimension / 2f
+            val discCenter = Offset(size.width / 2f, size.height / 2f)
+            if (radius <= 0f) return@Canvas
             val wax = buildVinylWaxCache(
                 appearance.finish,
                 "swatch",
-                r,
-                c,
+                radius,
+                discCenter,
                 colors.base,
                 colors.tint,
                 colors.darkTint,
                 colors.accent,
             )
-            drawVinylWax(appearance.finish, r, c, colors.base, colors.tint, colors.darkTint, colors.accent, picture, wax)
-            val grooves = buildGrooveOverlayCache(c, r, 1.8f, 3.5f)
-            drawGrooveOverlay(c, r, picture, grooves)
+            drawVinylWax(
+                appearance.finish,
+                radius,
+                discCenter,
+                colors.base,
+                colors.tint,
+                colors.darkTint,
+                colors.accent,
+                picture,
+                wax,
+            )
+            val grooves = buildGrooveOverlayCache(discCenter, radius, 1.8f, 3.5f)
+            drawGrooveOverlay(discCenter, radius, picture, grooves)
             if (!picture) {
-                val labelR = r * 0.42f
-                drawCircle(lerp(palette, Color(0xFF2B2D33), 0.35f), labelR, c)
-                drawCircle(Color.Black.copy(alpha = 0.3f), labelR, c, style = Stroke(1f))
+                val labelR = radius * 0.42f
+                drawCircle(lerp(palette, Color(0xFF2B2D33), 0.35f), labelR, discCenter)
+                drawCircle(Color.Black.copy(alpha = 0.3f), labelR, discCenter, style = Stroke(1f))
             }
         }
     }
@@ -992,7 +1117,9 @@ internal fun VinylTonearm(
     val timeStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
     var seeking by remember { mutableStateOf(false) }
     val lift by animateFloatAsState(
-        if (seeking) 1f else 0f, animationSpec = if (reduced) snap() else spring(), label = "tonearmLift",
+        if (seeking) 1f else 0f,
+        animationSpec = if (reduced) snap() else spring(),
+        label = "tonearmLift",
     )
     val pauseLift by animateFloatAsState(
         if (!isPlaying && !seeking) 0.42f else 0f,
@@ -1000,7 +1127,9 @@ internal fun VinylTonearm(
         label = "tonearmPauseLift",
     )
     val seekArcAlpha by animateFloatAsState(
-        if (seeking) 1f else 0f, animationSpec = if (reduced) snap() else tween(220), label = "tonearmSeekArc",
+        if (seeking) 1f else 0f,
+        animationSpec = if (reduced) snap() else tween(220),
+        label = "tonearmSeekArc",
     )
     val peekAlpha = remember { Animatable(0f) }
     LaunchedEffect(trackKey, durationMs > 0L, reduced, onScrub != null) {
@@ -1031,13 +1160,13 @@ internal fun VinylTonearm(
                 start.lift = lastDrawn.lift
                 trip.snapTo(0f)
                 traveling = true
-                // Lift needle and clear to outer resting edge immediately.
+                // Lift the needle and clear to the resting edge.
                 trip.animateTo(0.2f, tween(80, easing = LinearEasing))
             } else {
                 traveling = true
             }
         } else if (traveling || trip.value < 1f) {
-            // Record just landed on the platter: finish clearing if mid-lift, then glide to groove & lower needle.
+            // The record just landed: finish clearing, then lower the needle onto the groove.
             if (trip.value < 0.2f) {
                 val remMs = (((0.2f - trip.value) / 0.2f) * 70f).roundToInt().coerceAtLeast(16)
                 trip.animateTo(0.2f, tween(remMs, easing = LinearEasing))
@@ -1054,104 +1183,117 @@ internal fun VinylTonearm(
     val armPosition: () -> Float = {
         when {
             seeking || reduced -> shown()
+
             traveling -> {
-                val p = trip.value
+                val progress = trip.value
                 when {
-                    p < 0.2f -> {
-                        val clearT = (p / 0.2f).coerceIn(0f, 1f)
+                    progress < 0.2f -> {
+                        val clearT = (progress / 0.2f).coerceIn(0f, 1f)
                         start.progress + (restEdge - start.progress) * clearT
                     }
-                    p < 0.8f -> {
-                        val glideT = ((p - 0.2f) / 0.6f).coerceIn(0f, 1f)
+
+                    progress < 0.8f -> {
+                        val glideT = ((progress - 0.2f) / 0.6f).coerceIn(0f, 1f)
                         restEdge + (shown() - restEdge) * glideT
                     }
+
                     else -> shown()
                 }
             }
+
             !recordLanded -> lastDrawn.progress
+
             else -> shown()
         }
     }
     val gesture = Modifier.seekArtwork(
         armPosition, onScrub, onFinish, onCancel, claimDown = true,
         accepts = { bounds, down, tolerance, fraction ->
-            val g = RecordGeometry(bounds, mountTopInset, maxDiscBottom, landscape, wholeDisc)
-            val tip = g.tip(fraction)
-            val armDir = tip - g.pivot
-            // Restrict seek touch hitbox strictly to the headshell + stylus tip
-            // (0.84f..1.0f) with a ~40dp halo across all Vinyl layouts so
-            // disc track-swipes and upper shaft touches never misfire.
-            val headStart = g.pivot + armDir * 0.84f
+            val geometry = RecordGeometry(bounds, mountTopInset, maxDiscBottom, landscape, wholeDisc)
+            val tip = geometry.tip(fraction)
+            val armDir = tip - geometry.pivot
+            // Only the headshell and stylus take touches, so swipes on the disc still skip tracks.
+            val headStart = geometry.pivot + armDir * 0.84f
             val head = tip - headStart
             val delta = down - headStart
             val headLenSq = (head.x * head.x + head.y * head.y).coerceAtLeast(1f)
             val projection = ((head.x * delta.x + head.y * delta.y) / headLenSq).coerceIn(0f, 1f)
-            val hitRadius = minOf(tolerance * 1.75f, g.radius * 0.28f).coerceAtLeast(tolerance * 1.5f)
+            val hitRadius = minOf(tolerance * 1.75f, geometry.radius * 0.28f).coerceAtLeast(tolerance * 1.5f)
             (delta - head * projection).getDistance() <= hitRadius
         },
         along = { _, _, _ -> true },
         fraction = { bounds, down, current, initial ->
-            val g = RecordGeometry(bounds, mountTopInset, maxDiscBottom, landscape, wholeDisc)
-            val before = down - g.pivot
-            val after = current - g.pivot
+            val geometry = RecordGeometry(bounds, mountTopInset, maxDiscBottom, landscape, wholeDisc)
+            val before = down - geometry.pivot
+            val after = current - geometry.pivot
             val change = atan2(after.y, after.x) - atan2(before.y, before.x)
-            g.fraction(g.angle(initial) + atan2(sin(change), cos(change)))
+            geometry.fraction(geometry.angle(initial) + atan2(sin(change), cos(change)))
         },
-        onDragging = { seeking = it; onSeeking(it) },
+        onDragging = {
+            seeking = it
+            onSeeking(it)
+        },
     )
     Box(modifier) {
-        // Static plinth mount, cue lever, and gimbal base: cached brushes with zero offscreen GPU texture,
-        // smooth machined shading with zero harsh stroke outlines.
-        Box(Modifier.fillMaxSize().drawWithCache {
-            val g = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape, wholeDisc)
-            val u = g.unit
-            val mountSize = Size(u * 0.148f, u * 0.248f)
-            val mount = g.pivot - Offset(mountSize.width * 0.5f, mountSize.height * 0.34f)
-            val round = CornerRadius(mountSize.width * 0.46f)
-            val cueBase = g.pivot + Offset(u * 0.044f, u * 0.095f)
-            val mountFill = Brush.verticalGradient(
-                listOf(Color(0xFF353A43), Color(0xFF1A1D24), Color(0xFF0E1015)),
-                mount.y,
-                mount.y + mountSize.height,
-            )
-            val outerRingFill = Brush.radialGradient(
-                listOf(Color(0xFFDCE3EC), Color(0xFF9EA6B2), Color(0xFF535A66)),
-                center = g.pivot - Offset(u * 0.014f, u * 0.016f),
-                radius = (u * 0.066f).coerceAtLeast(1f),
-            )
-            val bearingWellFill = Brush.radialGradient(
-                listOf(Color(0xFF1F232B), Color(0xFF0D0F14)),
-                center = g.pivot + Offset(u * 0.008f, u * 0.008f),
-                radius = (u * 0.048f).coerceAtLeast(1f),
-            )
-            val innerCapFill = Brush.radialGradient(
-                listOf(Color(0xFFC8D0DA), Color(0xFF7B8390), Color(0xFF3B404A)),
-                center = g.pivot - Offset(u * 0.010f, u * 0.010f),
-                radius = (u * 0.042f).coerceAtLeast(1f),
-            )
-            onDrawBehind {
-                if (g.radius <= 1f) return@onDrawBehind
-                for (i in 1..4) {
-                    val spread = i * u * 0.003f
-                    drawRoundRect(
-                        Color.Black.copy(alpha = 0.07f),
-                        mount + Offset(u * 0.011f - spread, u * 0.017f - spread),
-                        Size(mountSize.width + spread * 2f, mountSize.height + spread * 2f),
-                        round,
+        // The static mount, cue lever and gimbal base.
+        Box(
+            Modifier.fillMaxSize().drawWithCache {
+                val geometry = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape, wholeDisc)
+                val unit = geometry.unit
+                val mountSize = Size(unit * 0.148f, unit * 0.248f)
+                val mount = geometry.pivot - Offset(mountSize.width * 0.5f, mountSize.height * 0.34f)
+                val round = CornerRadius(mountSize.width * 0.46f)
+                val cueBase = geometry.pivot + Offset(unit * 0.044f, unit * 0.095f)
+                val mountFill = Brush.verticalGradient(
+                    listOf(Color(0xFF353A43), Color(0xFF1A1D24), Color(0xFF0E1015)),
+                    mount.y,
+                    mount.y + mountSize.height,
+                )
+                val outerRingFill = Brush.radialGradient(
+                    listOf(Color(0xFFDCE3EC), Color(0xFF9EA6B2), Color(0xFF535A66)),
+                    center = geometry.pivot - Offset(unit * 0.014f, unit * 0.016f),
+                    radius = (unit * 0.066f).coerceAtLeast(1f),
+                )
+                val bearingWellFill = Brush.radialGradient(
+                    listOf(Color(0xFF1F232B), Color(0xFF0D0F14)),
+                    center = geometry.pivot + Offset(unit * 0.008f, unit * 0.008f),
+                    radius = (unit * 0.048f).coerceAtLeast(1f),
+                )
+                val innerCapFill = Brush.radialGradient(
+                    listOf(Color(0xFFC8D0DA), Color(0xFF7B8390), Color(0xFF3B404A)),
+                    center = geometry.pivot - Offset(unit * 0.010f, unit * 0.010f),
+                    radius = (unit * 0.042f).coerceAtLeast(1f),
+                )
+                onDrawBehind {
+                    if (geometry.radius <= 1f) return@onDrawBehind
+                    for (i in 1..4) {
+                        val spread = i * unit * 0.003f
+                        drawRoundRect(
+                            Color.Black.copy(alpha = 0.07f),
+                            mount + Offset(unit * 0.011f - spread, unit * 0.017f - spread),
+                            Size(mountSize.width + spread * 2f, mountSize.height + spread * 2f),
+                            round,
+                        )
+                    }
+                    drawRoundRect(mountFill, mount, mountSize, round)
+                    drawLine(
+                        Color(0xFFB6BFC9),
+                        cueBase,
+                        cueBase + Offset(unit * 0.022f, unit * 0.014f),
+                        unit * 0.0055f,
+                        StrokeCap.Round,
                     )
+                    drawCircle(Color(0xFFE3E8F0), unit * 0.0065f, cueBase + Offset(unit * 0.024f, unit * 0.015f))
+                    drawCircle(outerRingFill, unit * 0.058f, geometry.pivot)
+                    drawCircle(bearingWellFill, unit * 0.047f, geometry.pivot)
+                    drawCircle(innerCapFill, unit * 0.039f, geometry.pivot)
                 }
-                drawRoundRect(mountFill, mount, mountSize, round)
-                drawLine(Color(0xFFB6BFC9), cueBase, cueBase + Offset(u * 0.022f, u * 0.014f), u * 0.0055f, StrokeCap.Round)
-                drawCircle(Color(0xFFE3E8F0), u * 0.0065f, cueBase + Offset(u * 0.024f, u * 0.015f))
-                drawCircle(outerRingFill, u * 0.058f, g.pivot)
-                drawCircle(bearingWellFill, u * 0.047f, g.pivot)
-                drawCircle(innerCapFill, u * 0.039f, g.pivot)
-            }
-        })
+            },
+        )
         Canvas(Modifier.fillMaxSize().then(gesture).artworkSeekControls(shown, durationMs, onScrub, onFinish)) {
-            val g = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape, wholeDisc)
-            if (g.radius <= 1f) return@Canvas
-            val u = g.unit
+            val geometry = RecordGeometry(size, mountTopInset, maxDiscBottom, landscape, wholeDisc)
+            if (geometry.radius <= 1f) return@Canvas
+            val unit = geometry.unit
             val phase = trip.value
             val travelLift = when {
                 seeking || reduced -> 0f
@@ -1164,42 +1306,68 @@ internal fun VinylTonearm(
             val arm = armPosition()
             lastDrawn.progress = arm
             lastDrawn.lift = raised
-            val swing = degrees(g.angle(arm))
+            val swing = degrees(geometry.angle(arm))
             val dim = if (blurReduced) 0.20f else 0.28f
-            val shift = u * (0.014f + 0.018f * raised)
-            // Soft, zero-blur layered shadow (no half-screen GPU BlurEffect buffer).
+            val shift = unit * (0.014f + 0.018f * raised)
+            // Layered passes instead of a blur, which would need a large GPU buffer.
             val shadowPasses = if (blurReduced) 1 else 3
             val passAlpha = ((dim - raised * 0.06f).coerceIn(0.10f, 0.30f)) / shadowPasses
             for (i in 0 until shadowPasses) {
-                val spread = u * i * (0.0035f + 0.002f * raised)
-                val p = g.pivot + Offset(shift + spread, shift * 1.45f + spread * 0.85f)
-                rotate(swing, p) {
-                    drawArm(p, g.reach, u, Color.Black.copy(alpha = passAlpha))
+                val spread = unit * i * (0.0035f + 0.002f * raised)
+                val shadowPivot = geometry.pivot + Offset(shift + spread, shift * 1.45f + spread * 0.85f)
+                rotate(swing, shadowPivot) {
+                    drawArm(shadowPivot, geometry.reach, unit, Color.Black.copy(alpha = passAlpha))
                 }
             }
-            rotate(swing, g.pivot) {
+            rotate(swing, geometry.pivot) {
                 val liftScale = 1f + raised * 0.022f
-                scale(liftScale, liftScale, g.pivot) { drawArm(g.pivot, g.reach, u, null) }
+                scale(liftScale, liftScale, geometry.pivot) { drawArm(geometry.pivot, geometry.reach, unit, null) }
             }
             val arcAlpha = maxOf(seekArcAlpha, peekAlpha.value).coerceIn(0f, 1f)
             if (arcAlpha > 0.01f) {
-                val center = g.pivot
-                val reach = g.reach * 1.045f
-                val from = degrees(g.angle(0f))
-                val sweep = degrees(g.angle(1f)) - from
+                val center = geometry.pivot
+                val reach = geometry.reach * 1.045f
+                val from = degrees(geometry.angle(0f))
+                val sweep = degrees(geometry.angle(1f)) - from
                 val top = center - Offset(reach, reach)
                 val ink = Color.White.copy(alpha = 0.65f * arcAlpha)
-                drawArc(ink.copy(alpha = 0.33f * arcAlpha), from, sweep, false, top, Size(reach * 2, reach * 2), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-                drawArc(ink, from, swing - from, false, top, Size(reach * 2, reach * 2), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                drawArc(
+                    ink.copy(alpha = 0.33f * arcAlpha),
+                    from,
+                    sweep,
+                    false,
+                    top,
+                    Size(reach * 2, reach * 2),
+                    style = Stroke(2.dp.toPx(), cap = StrokeCap.Round),
+                )
+                drawArc(
+                    ink,
+                    from,
+                    swing - from,
+                    false,
+                    top,
+                    Size(reach * 2, reach * 2),
+                    style = Stroke(2.dp.toPx(), cap = StrokeCap.Round),
+                )
                 if (seeking && durationMs > 0L) {
-                    val tip = g.tip(shown())
+                    val tip = geometry.tip(shown())
                     val label = measurer.measure(formatTime((durationMs * shown()).toLong()), timeStyle)
                     val at = Offset(
-                        (tip.x + 10.dp.toPx()).coerceIn(7.dp.toPx(), (size.width - label.size.width - 7.dp.toPx()).coerceAtLeast(7.dp.toPx())),
-                        (tip.y + 14.dp.toPx()).coerceIn(4.dp.toPx(), (size.height - label.size.height - 4.dp.toPx()).coerceAtLeast(4.dp.toPx())),
+                        (tip.x + 10.dp.toPx()).coerceIn(
+                            7.dp.toPx(),
+                            (size.width - label.size.width - 7.dp.toPx()).coerceAtLeast(7.dp.toPx()),
+                        ),
+                        (tip.y + 14.dp.toPx()).coerceIn(
+                            4.dp.toPx(),
+                            (size.height - label.size.height - 4.dp.toPx()).coerceAtLeast(4.dp.toPx()),
+                        ),
                     )
-                    drawRoundRect(Color.Black.copy(alpha = 0.77f), at - Offset(4.dp.toPx(), 2.dp.toPx()),
-                        Size(label.size.width + 8.dp.toPx(), label.size.height + 4.dp.toPx()), CornerRadius(5.dp.toPx()))
+                    drawRoundRect(
+                        Color.Black.copy(alpha = 0.77f),
+                        at - Offset(4.dp.toPx(), 2.dp.toPx()),
+                        Size(label.size.width + 8.dp.toPx(), label.size.height + 4.dp.toPx()),
+                        CornerRadius(5.dp.toPx()),
+                    )
                     drawText(label, Color.White, topLeft = at)
                 }
             }
@@ -1217,7 +1385,6 @@ private fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow:
     val shaftWidth = unit * 0.020f
     val shaftAt = pivot.y - unit * 0.045f
 
-    // Rear counterweight stub in brushed silver (smooth cylindrical gradient, zero outline borders).
     val stubEnd = pivot.x - unit * 0.125f
     val stubBrush = if (shadow != null) {
         Brush.linearGradient(listOf(shadow, shadow))
@@ -1239,7 +1406,6 @@ private fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow:
         StrokeCap.Round,
     )
 
-    // Machined brushed-silver cylindrical counterweight (no outer white box outline).
     val cwWidth = unit * 0.068f
     val cwHeight = unit * 0.052f
     val cwPos = Offset(pivot.x - unit * 0.118f, shaftAt - cwHeight * 0.5f)
@@ -1259,7 +1425,6 @@ private fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow:
         cwCorner,
     )
     if (shadow == null) {
-        // Subtle matte-black tracking-force calibration ring on front of counterweight.
         val dialX = cwPos.x + cwWidth * 0.72f
         drawRect(
             Brush.verticalGradient(
@@ -1279,7 +1444,6 @@ private fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow:
         )
     }
 
-    // Seamless brushed-silver cylindrical arm tube (continuous metallic gradient, zero stacked stripe borders).
     val tube = Path().apply {
         moveTo(pivot.x, shaftAt)
         lineTo(tangent.x - unit * 0.02f, shaftAt)
@@ -1302,7 +1466,6 @@ private fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow:
             tileMode = TileMode.Clamp,
         )
         drawPath(tube, silverTubeBrush, style = tubeStroke)
-        // Soft specular sheen along the upper curvature of the bend.
         if (tubeBottom > tubeTop) {
             drawPath(
                 tube,
@@ -1312,7 +1475,6 @@ private fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow:
         }
     }
 
-    // Machined brushed-silver gimbal yoke & recessed dark pivot screw (zero rectangular white outline).
     val bearing = Size(unit * 0.104f, unit * 0.084f)
     val bearingAt = pivot - Offset(bearing.width * 0.5f, bearing.height * 0.64f)
     drawRoundRect(
@@ -1336,7 +1498,6 @@ private fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow:
     }
 
     rotate(bend, tip) {
-        // Brushed-silver locking collar joining the silver arm tube to the matte-black headshell.
         val collarAt = tip - Offset(unit * 0.138f, unit * 0.015f)
         val collarSize = Size(unit * 0.040f, unit * 0.030f)
         drawRoundRect(
@@ -1348,7 +1509,9 @@ private fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow:
                 startY = collarAt.y,
                 endY = collarAt.y + collarSize.height,
             ),
-            collarAt, collarSize, CornerRadius(unit * 0.005f),
+            collarAt,
+            collarSize,
+            CornerRadius(unit * 0.005f),
         )
         if (shadow == null) {
             for (k in 0..2) {
@@ -1365,7 +1528,6 @@ private fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow:
         val height = unit * 0.048f
         val nose = left + Offset(headLength, height * 0.14f)
 
-        // Sleek curved metallic finger lift (clean gradient, zero dark outline border).
         val liftPath = Path().apply {
             moveTo(left.x + headLength * 0.56f, left.y + height * 0.85f)
             quadraticTo(
@@ -1402,20 +1564,22 @@ private fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow:
             quadraticTo(left.x, left.y, left.x + unit * 0.01f, left.y)
             close()
         }
-        // Fine silver cantilever + diamond stylus tip glint at the groove contact point.
         drawLine(
-            shadow ?: Color(0xFFD5DCE5), tip - Offset(unit * 0.024f, -unit * 0.005f), tip,
-            unit * 0.0046f, StrokeCap.Round,
+            shadow ?: Color(0xFFD5DCE5),
+            tip - Offset(unit * 0.024f, -unit * 0.005f),
+            tip,
+            unit * 0.0046f,
+            StrokeCap.Round,
         )
         if (shadow == null) {
             drawCircle(Color(0xFFF8FAFC), unit * 0.0036f, tip)
         }
-        // Matte-black cartridge body beneath the headshell.
         drawRoundRect(
-            shadow ?: Color(0xFF0E1014), tip - Offset(unit * 0.075f, unit * 0.014f),
-            Size(unit * 0.064f, unit * 0.033f), CornerRadius(unit * 0.005f),
+            shadow ?: Color(0xFF0E1014),
+            tip - Offset(unit * 0.075f, unit * 0.014f),
+            Size(unit * 0.064f, unit * 0.033f),
+            CornerRadius(unit * 0.005f),
         )
-        // Satin matte-black headshell with soft overhead light sheen and ZERO perimeter stroke border.
         if (shadow != null) {
             drawPath(shell, shadow)
         } else {
@@ -1430,7 +1594,6 @@ private fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow:
                     endY = left.y + height,
                 ),
             )
-            // Subtle machined silver cartridge mounting screws recessed on top of the black headshell.
             for (row in listOf(0.32f, 0.64f)) {
                 val fastener = left + Offset(headLength * 0.44f, height * row)
                 drawCircle(Color(0xFF9EA6B2), unit * 0.0038f, fastener)
@@ -1440,15 +1603,15 @@ private fun DrawScope.drawArm(pivot: Offset, length: Float, unit: Float, shadow:
     }
 }
 
-
-/** ReChord's LayoutArtwork: the cover, cropped to fill, on a dark ground while it loads. */
 @Composable
-internal fun LayoutArtwork(artwork: androidx.compose.ui.graphics.ImageBitmap?, modifier: Modifier) {
+internal fun LayoutArtwork(artwork: ImageBitmap?, modifier: Modifier) {
     Box(modifier.background(Color(0xFF242332))) {
         if (artwork != null) {
-            androidx.compose.foundation.Image(
-                artwork, null, Modifier.fillMaxSize(),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            Image(
+                artwork,
+                null,
+                Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
             )
         }
     }

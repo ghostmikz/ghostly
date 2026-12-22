@@ -30,14 +30,10 @@ import com.ghostmikz.ghostly.ui.backdrop.internal.ShapeProvider
 import com.ghostmikz.ghostly.ui.backdrop.internal.blur
 import kotlin.math.ceil
 
-internal class ShadowElement(
-    val shapeProvider: ShapeProvider,
-    val shadow: () -> Shadow?
-) : ModifierNodeElement<ShadowNode>() {
+internal class ShadowElement(val shapeProvider: ShapeProvider, val shadow: () -> Shadow?) :
+    ModifierNodeElement<ShadowNode>() {
 
-    override fun create(): ShadowNode {
-        return ShadowNode(shapeProvider, shadow)
-    }
+    override fun create(): ShadowNode = ShadowNode(shapeProvider, shadow)
 
     override fun update(node: ShadowNode) {
         node.shapeProvider = shapeProvider
@@ -68,10 +64,9 @@ internal class ShadowElement(
     }
 }
 
-internal class ShadowNode(
-    var shapeProvider: ShapeProvider,
-    var shadow: () -> Shadow?
-) : DrawModifierNode, Modifier.Node() {
+internal class ShadowNode(var shapeProvider: ShapeProvider, var shadow: () -> Shadow?) :
+    Modifier.Node(),
+    DrawModifierNode {
 
     override val shouldAutoInvalidate: Boolean = false
 
@@ -93,7 +88,7 @@ internal class ShadowNode(
             val offsetY = shadow.offset.y.toPx()
             val shadowSize = IntSize(
                 ceil(size.width + radius * 4f + offsetX).toInt(),
-                ceil(size.height + radius * 4f + offsetY).toInt()
+                ceil(size.height + radius * 4f + offsetY).toInt(),
             )
             val outline = shapeProvider.shape.createOutline(size, layoutDirection, density)
 

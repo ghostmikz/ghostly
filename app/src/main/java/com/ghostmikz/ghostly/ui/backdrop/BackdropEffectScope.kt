@@ -9,6 +9,7 @@
  */
 package com.ghostmikz.ghostly.ui.backdrop
 
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
@@ -16,7 +17,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 
-sealed interface BackdropEffectScope : Density, RuntimeShaderCache {
+sealed interface BackdropEffectScope :
+    Density,
+    RuntimeShaderCache {
 
     val size: Size
 
@@ -29,7 +32,9 @@ sealed interface BackdropEffectScope : Density, RuntimeShaderCache {
     var renderEffect: RenderEffect?
 }
 
-internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeShaderCache {
+internal abstract class BackdropEffectScopeImpl :
+    BackdropEffectScope,
+    RuntimeShaderCache {
 
     override var density: Float = 1f
     override var fontScale: Float = 1f
@@ -40,10 +45,9 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
 
     private val runtimeShaderCache = RuntimeShaderCacheImpl()
 
-    @androidx.annotation.RequiresApi(33)
-    override fun obtainRuntimeShader(key: String, string: String): RuntimeShader {
-        return runtimeShaderCache.obtainRuntimeShader(key, string)
-    }
+    @RequiresApi(33)
+    override fun obtainRuntimeShader(key: String, string: String): RuntimeShader =
+        runtimeShaderCache.obtainRuntimeShader(key, string)
 
     // Vendored change: [contentScale] reports the size the effects actually operate
     // on when the backdrop layer is recorded at a reduced resolution, so shader
@@ -55,9 +59,9 @@ internal abstract class BackdropEffectScopeImpl : BackdropEffectScope, RuntimeSh
         val newLayoutDirection = scope.layoutDirection
 
         val changed = newDensity != density ||
-                newFontScale != fontScale ||
-                newSize != size ||
-                newLayoutDirection != layoutDirection
+            newFontScale != fontScale ||
+            newSize != size ||
+            newLayoutDirection != layoutDirection
 
         if (changed) {
             density = newDensity

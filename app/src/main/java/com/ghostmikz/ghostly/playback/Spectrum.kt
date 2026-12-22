@@ -2,6 +2,7 @@ package com.ghostmikz.ghostly.playback
 
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
@@ -10,24 +11,27 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 
 /**
- * The music as it reaches the output, for the player's visualizer. Each player's
- * output carries a [Tap]; nothing is copied unless a visualizer is listening.
+ * The music as it reaches the output, for the visualizer. Nothing is copied unless a visualizer is
+ * listening.
  */
 object Spectrum {
     private val listeners = AtomicInteger(0)
     val listening: Boolean get() = listeners.get() > 0
 
-    fun listen() { listeners.incrementAndGet() }
-    fun stopListening() { listeners.updateAndGet { (it - 1).coerceAtLeast(0) } }
+    fun listen() {
+        listeners.incrementAndGet()
+    }
+
+    fun stopListening() {
+        listeners.updateAndGet { (it - 1).coerceAtLeast(0) }
+    }
 
     val taps = CopyOnWriteArrayList<Tap>()
 
-    /**
-     * The latest [out].size samples each playing output is sounding right now,
-     * passed to [use] with that output's volume and sample rate.
-     */
+    /** Passes [use] the latest [out].size samples of each playing output, with its volume and sample rate. */
     inline fun forEachSounding(out: FloatArray, use: (samples: FloatArray, volume: Float, sampleRate: Int) -> Unit) {
         for (tap in taps) {
             val rate = tap.read(out)
@@ -35,21 +39,20 @@ object Spectrum {
         }
     }
 
-    /**
-     * Mono samples tagged with their media time. Written from the playback thread,
-     * read from the UI thread, so both sides take the lock (briefly).
-     */
+    /** Written from the playback thread and read from the UI thread, so both sides take the lock. */
     class Tap {
         private var sampleRate = 0
         private var ring = FloatArray(0)
         private var head = 0
         private var count = 0
-        /** Media time of the next sample to be written. */
+
         private var headUs = Long.MIN_VALUE
 
         private var anchorUs = Long.MIN_VALUE
         private var anchorNanos = 0L
+
         @Volatile var playing = false
+
         @Volatile var volume = 1f
 
         @Synchronized
@@ -71,7 +74,7 @@ object Spectrum {
             anchorUs = Long.MIN_VALUE
         }
 
-        /** Where the output's playhead is, as the player last asked it. Both values change together. */
+        /** The output's playhead, as the player last asked it. Both values change together. */
         @Synchronized
         fun anchor(positionUs: Long) {
             anchorUs = positionUs
@@ -85,19 +88,19 @@ object Spectrum {
             val sampleBytes = bytesPerSample(encoding)
             val frames = bytes / (sampleBytes * channels)
             if (frames <= 0) return
-            // A jump in time (a seek the output didn't flush for): start over.
-            if (headUs != Long.MIN_VALUE && kotlin.math.abs(startUs - headUs) > DISCONTINUITY_US) {
+            // A seek the output didn't flush for: start over.
+            if (headUs != Long.MIN_VALUE && abs(startUs - headUs) > DISCONTINUITY_US) {
                 head = 0
                 count = 0
             }
             val buf = src.duplicate().order(ByteOrder.nativeOrder())
             val mask = ring.size - 1
-            var at = from
-            for (f in 0 until frames) {
+            var offset = from
+            for (frame in 0 until frames) {
                 var sum = 0f
-                for (c in 0 until channels) {
-                    sum += sample(buf, at, encoding)
-                    at += sampleBytes
+                for (channel in 0 until channels) {
+                    sum += sample(buf, offset, encoding)
+                    offset += sampleBytes
                 }
                 ring[head] = sum / channels
                 head = (head + 1) and mask
@@ -107,8 +110,8 @@ object Spectrum {
         }
 
         /**
-         * Fills [out] with the samples ending where the listener is now; returns
-         * the sample rate, or 0 when there is nothing to show.
+         * Fills [out] with the samples ending where the listener is now. Returns the sample rate, or 0 when
+         * there is nothing to show.
          */
         @Synchronized
         fun read(out: FloatArray): Int {
@@ -127,15 +130,22 @@ object Spectrum {
             return rate
         }
 
-        private fun sample(buf: ByteBuffer, at: Int, encoding: Int): Float = when (encoding) {
-            C.ENCODING_PCM_16BIT -> buf.getShort(at) / 32768f
-            C.ENCODING_PCM_FLOAT -> buf.getFloat(at)
-            C.ENCODING_PCM_32BIT -> buf.getInt(at) / 2147483648f
+        private fun sample(buf: ByteBuffer, offset: Int, encoding: Int): Float = when (encoding) {
+            C.ENCODING_PCM_16BIT -> buf.getShort(offset) / 32768f
+
+            C.ENCODING_PCM_FLOAT -> buf.getFloat(offset)
+
+            C.ENCODING_PCM_32BIT -> buf.getInt(offset) / 2147483648f
+
             C.ENCODING_PCM_24BIT -> {
-                val v = (buf.get(at).toInt() and 0xFF) or ((buf.get(at + 1).toInt() and 0xFF) shl 8) or (buf.get(at + 2).toInt() shl 16)
+                val v =
+                    (buf.get(offset).toInt() and 0xFF) or ((buf.get(offset + 1).toInt() and 0xFF) shl 8) or
+                        (buf.get(offset + 2).toInt() shl 16)
                 v / 8388608f
             }
-            C.ENCODING_PCM_8BIT -> ((buf.get(at).toInt() and 0xFF) - 128) / 128f
+
+            C.ENCODING_PCM_8BIT -> ((buf.get(offset).toInt() and 0xFF) - 128) / 128f
+
             else -> 0f
         }
     }
@@ -152,12 +162,11 @@ object Spectrum {
 }
 
 /**
- * Wraps a player's audio output and hands the decoded music to a [Spectrum.Tap],
- * ahead of every output path (normal, float and bit-perfect alike). The audio
- * itself passes through untouched.
+ * Hands the decoded music to a [Spectrum.Tap], ahead of every output path. The audio passes through
+ * untouched.
  */
 @OptIn(UnstableApi::class)
-class SpectrumTapSink(sink: AudioSink, private val onFormat: (androidx.media3.common.Format) -> Unit = {}) : ForwardingAudioSink(sink) {
+class SpectrumTapSink(sink: AudioSink, private val onFormat: (Format) -> Unit = {}) : ForwardingAudioSink(sink) {
     private val tap = Spectrum.Tap().also { Spectrum.taps += it }
     private var encoding = C.ENCODING_INVALID
     private var channels = 0
@@ -196,7 +205,14 @@ class SpectrumTapSink(sink: AudioSink, private val onFormat: (androidx.media3.co
             val end = if (done && after == before) buffer.limit() else after
             val bytes = end - before
             if (bytes > 0 && sampleRate > 0) {
-                tap.write(buffer, before, bytes, encoding, channels, presentationTimeUs + framesDone * 1_000_000L / sampleRate)
+                tap.write(
+                    buffer,
+                    before,
+                    bytes,
+                    encoding,
+                    channels,
+                    presentationTimeUs + framesDone * 1_000_000L / sampleRate,
+                )
                 framesDone += bytes / (Spectrum.bytesPerSample(encoding) * channels)
             }
         }

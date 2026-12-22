@@ -1,9 +1,6 @@
 // Ported from BitChord's ReorderPlaylistPage (https://github.com/kushagrasinghx/BitChord, GPLv3).
 package com.ghostmikz.ghostly.ui
 
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -33,13 +30,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +47,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -54,16 +57,8 @@ import com.ghostmikz.ghostly.data.Playlist
 import com.ghostmikz.ghostly.data.Song
 
 /**
- * Rearranges one of the user's playlists: every entry with a handle to drag it
- * by, and nothing saved until Save.
- *
- * Drawn in place of the playlist page, rather than in a sheet over it — the
- * page is already the playlist, and a sheet's own drag-to-dismiss would be one
- * more gesture competing with the rows'. Back closes it, as the X does.
- *
- * Held locally and saved as one edit, rather than a move at a time while
- * dragging: a drag passes through a dozen positions on the way to the one it
- * was meant for.
+ * Rearranges a playlist. Drawn in place of the playlist page, because a sheet's drag-to-dismiss
+ * would compete with the rows' own drags. Nothing is saved until Save.
  */
 @Composable
 fun ReorderPlaylistPage(
@@ -75,17 +70,17 @@ fun ReorderPlaylistPage(
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     BackHandler(onBack = onClose)
-    // Kept across rotation and recreation as ids, and rebuilt from whichever song
-    // list is current, so a reload of the library doesn't throw the edit away.
-    var orderIds by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(songs.map { it.id }) }
+    // Kept as ids across recreation, and rebuilt from the current song list, so a library reload
+    // doesn't lose the edit.
+    var orderIds by rememberSaveable { mutableStateOf(songs.map { it.id }) }
     val order = remember(songs) {
         val byId = songs.associateBy { it.id }
         val kept = orderIds.mapNotNull { byId[it] }
-        val added = songs.filterNot { s -> s.id in orderIds }
+        val added = songs.filterNot { song -> song.id in orderIds }
         mutableStateListOf<Song>().apply { addAll(kept + added) }
     }
     LaunchedEffect(order) {
-        androidx.compose.runtime.snapshotFlow { order.map { it.id } }.collect { orderIds = it }
+        snapshotFlow { order.map { it.id } }.collect { orderIds = it }
     }
     val changed = order.map { it.id } != songs.map { it.id }
     Column(modifier.fillMaxSize()) {
@@ -113,7 +108,6 @@ fun ReorderPlaylistPage(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            // The page's filled pill, as its Play is.
             Button(
                 onClick = { onSave(order.toList()) },
                 enabled = changed,
@@ -133,21 +127,12 @@ fun ReorderPlaylistPage(
 }
 
 /**
- * The drag itself, over a lazy list so a playlist of hundreds of tracks
- * doesn't compose all of them at once.
- *
- * The held row keeps two numbers: which entry it is ([held], by song id)
- * and how far it is drawn from its own slot ([offset]). Each time its centre
- * crosses into a neighbour the two trade places in [order], and the offset is
- * reduced by exactly the distance its slot just moved, so the row stays under
- * the finger rather than jumping with the swap.
+ * The held row keeps its song id ([held]) and how far it is drawn from its own slot ([offset]).
+ * When its centre crosses a neighbour the two trade places in [order], and the offset shrinks by
+ * the distance the slot moved, so the row stays under the finger.
  */
 @Composable
-private fun ReorderableSongList(
-    order: MutableList<Song>,
-    enabled: Boolean,
-    contentPadding: PaddingValues,
-) {
+private fun ReorderableSongList(order: MutableList<Song>, enabled: Boolean, contentPadding: PaddingValues) {
     val listState = rememberLazyListState()
     var held by remember { mutableStateOf<String?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
@@ -162,8 +147,7 @@ private fun ReorderableSongList(
         val dragged = items.firstOrNull { it.key == key } ?: return
         val top = dragged.offset + offset
         val center = top + dragged.size / 2f
-        // Songs only: the footer after the last row is a list item too, and
-        // carrying a row onto it would move it to an index past the end.
+        // Songs only: the footer is a list item too.
         val target = items.firstOrNull { item ->
             item.key != key && item.index < order.size &&
                 center >= item.offset && center <= item.offset + item.size
@@ -172,17 +156,15 @@ private fun ReorderableSongList(
             val from = dragged.index
             val to = target.index
             if (from !in order.indices) return
-            // LazyColumn holds its place by the key of the first visible row;
-            // moving that row would drag the whole list along with it, so the
-            // current position is pinned explicitly across the swap.
+            // LazyColumn keeps its place by the key of its first visible row, so the position is pinned across
+            // the swap.
             val first = listState.firstVisibleItemIndex
             val firstOffset = listState.firstVisibleItemScrollOffset
             order.add(to, order.removeAt(from))
             if (from == first || to == first) listState.requestScrollToItem(first, firstOffset)
             offset -= (target.offset - dragged.offset).toFloat()
         }
-        // Near either edge the list scrolls under the held row, so a track
-        // can be carried further than one screen.
+        // Near either edge the list scrolls under the held row.
         val viewport = listState.layoutInfo
         autoScroll = when {
             top < viewport.viewportStartOffset + edgeZone && listState.canScrollBackward -> -edgeSpeed
@@ -206,8 +188,7 @@ private fun ReorderableSongList(
             previous = now
             val scrolled = listState.scrollBy(autoScroll * seconds)
             if (scrolled == 0f) break
-            // The list moved and the finger didn't: the row's slot went with
-            // the list, so the row is drawn that much further from it.
+            // The slot moved with the list and the finger didn't.
             offset += scrolled
             settle()
         }
@@ -218,9 +199,8 @@ private fun ReorderableSongList(
             val key = song.id.toString()
             val dragging = held == key
             if (dragging) {
-                // Scrolled off while held, the row takes its gesture with it and no
-                // end callback runs: end the drag here (as the queue's rows do).
-                androidx.compose.runtime.DisposableEffect(Unit) { onDispose { end() } }
+                // A row scrolled off while held never gets an end callback.
+                DisposableEffect(Unit) { onDispose { end() } }
             }
             val start: () -> Unit = {
                 held = key
@@ -258,13 +238,11 @@ private fun ReorderRow(
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Without a drag: TalkBack / switch access move the song one place. */
+    /** Lets TalkBack and switch access move the song without a drag. */
     onMoveUp: (() -> Unit)? = null,
     onMoveDown: (() -> Unit)? = null,
 ) {
-    // Holding anywhere on the row picks it up too, not only the handle — the
-    // handle is a small target, and a long press is what lists elsewhere on
-    // the phone teach people to try first.
+    // The handle is a small target, so a long press anywhere on the row works too.
     val gestures = Modifier.pointerInput(enabled) {
         if (!enabled) return@pointerInput
         detectDragGesturesAfterLongPress(
@@ -312,8 +290,18 @@ private fun ReorderRow(
                 .size(48.dp)
                 .semantics {
                     customActions = listOfNotNull(
-                        onMoveUp?.let { m -> CustomAccessibilityAction("Move up") { m(); true } },
-                        onMoveDown?.let { m -> CustomAccessibilityAction("Move down") { m(); true } },
+                        onMoveUp?.let { move ->
+                            CustomAccessibilityAction("Move up") {
+                                move()
+                                true
+                            }
+                        },
+                        onMoveDown?.let { move ->
+                            CustomAccessibilityAction("Move down") {
+                                move()
+                                true
+                            }
+                        },
                     )
                 }
                 .padding(12.dp)

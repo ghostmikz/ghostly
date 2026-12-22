@@ -1,110 +1,186 @@
+// Parts adapted from BitChord (https://github.com/kushagrasinghx/BitChord), GPLv3.
 package com.ghostmikz.ghostly.ui
 
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.ui.draw.rotate
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.material.icons.rounded.MyLocation
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.draw.shadow
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.animation.togetherWith
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.layout.layout
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.runtime.CompositionLocalProvider
-import com.ghostmikz.ghostly.ui.backdrop.backdrops.rememberLayerBackdrop
-import com.ghostmikz.ghostly.ui.backdrop.backdrops.layerBackdrop
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.EaseInCubic
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostmikz.ghostly.R
+import com.ghostmikz.ghostly.data.History
+import com.ghostmikz.ghostly.data.Prefs
 import com.ghostmikz.ghostly.data.Song
+import com.ghostmikz.ghostly.data.TagWriter
+import com.ghostmikz.ghostly.ui.backdrop.backdrops.layerBackdrop
+import com.ghostmikz.ghostly.ui.backdrop.backdrops.rememberLayerBackdrop
 import com.ghostmikz.ghostly.ui.icons.BitChordIcons
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 private fun Modifier.plainClick(onClick: () -> Unit) =
     clickable(interactionSource = null, indication = null, onClick = onClick)
 
-// ---------- buttons ----------
-
-/** White "Play" pill next to a dark outlined "Shuffle" pill. */
 @Composable
 fun PlayShuffleButtons(onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(
-            Modifier.weight(1f).height(50.dp).bounceClick(onClick = onPlay).clip(CircleShape).background(GhostlyColors.Text),
-            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+            Modifier.weight(1f).height(50.dp).bounceClick(onClick = onPlay).clip(CircleShape).background(
+                GhostlyColors.Text,
+            ),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(R.drawable.ic_player_play), null, tint = GhostlyColors.Background, modifier = Modifier.size(26.dp))
+            Icon(
+                painterResource(R.drawable.ic_player_play),
+                null,
+                tint = GhostlyColors.Background,
+                modifier = Modifier.size(26.dp),
+            )
             Spacer(Modifier.width(6.dp))
             Text("Play", color = GhostlyColors.Background, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
         }
         Row(
-            Modifier.weight(1f).height(50.dp).bounceClick(onClick = onShuffle).clip(CircleShape).background(GhostlyColors.Surface)
+            Modifier.weight(1f).height(50.dp).bounceClick(onClick = onShuffle).clip(CircleShape).background(
+                GhostlyColors.Surface,
+            )
                 .border(1.dp, GhostlyColors.Outline, CircleShape),
-            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(BitChordIcons.Shuffle, null, tint = GhostlyColors.Text, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
@@ -113,27 +189,25 @@ fun PlayShuffleButtons(onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modi
     }
 }
 
-/**
- * Pill-shaped segmented tabs (Songs / Artists / Albums / Folders, and Settings'
- * two- and three-way choices). The selected segment is a pill that slides
- * between the others, as BitChord's PillSegmentedControl.
- */
+/** Segmented tabs whose selected pill slides between the segments. */
 @Composable
 fun SegmentedTabs(
-    labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
+    labels: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
     container: Color = GhostlyColors.Card,
     /**
-     * The pill's position from [rememberSegmentSlide], for tabs that are rebuilt
-     * when the selection changes (the Library's, which sit inside each tab's own
-     * list): kept outside, the slide survives the rebuild.
+     * The pill's position from [rememberSegmentSlide]. Hoist it for tabs that are rebuilt when the
+     * selection changes, so the slide survives the rebuild.
      */
-    slide: androidx.compose.runtime.State<Float>? = null,
+    slide: State<Float>? = null,
 ) {
     if (labels.isEmpty()) return
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val haptics = LocalHapticFeedback.current
     val own = rememberSegmentSlide(selected)
     val pill = slide ?: own
-    androidx.compose.foundation.layout.BoxWithConstraints(
+    BoxWithConstraints(
         modifier.fillMaxWidth().padding(horizontal = 16.dp).height(42.dp).clip(CircleShape)
             .background(container).padding(4.dp),
     ) {
@@ -141,11 +215,12 @@ fun SegmentedTabs(
         Box(
             Modifier
                 .matchParentSize()
-                // Read here rather than in composition, so the slide relays this
-                // box out and recomposes nothing.
-                .layout { measurable, c ->
-                    val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(segment.roundToInt(), c.maxHeight))
-                    layout(c.maxWidth, c.maxHeight) { placeable.place((pill.value * segment).roundToInt(), 0) }
+                // Read in the layout phase, so the slide recomposes nothing.
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(Constraints.fixed(segment.roundToInt(), constraints.maxHeight))
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placeable.place((pill.value * segment).roundToInt(), 0)
+                    }
                 }
                 .clip(CircleShape)
                 .background(GhostlyColors.Selected),
@@ -155,19 +230,18 @@ fun SegmentedTabs(
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(CircleShape).plainClick {
                         if (i != selected) {
-                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSelect(i)
                         }
                     },
                     contentAlignment = Alignment.Center,
                 ) {
-                    // Shrinks to fit rather than being cut off: five labels share a
-                    // narrow phone's width, more so with large text.
-                    androidx.compose.foundation.text.BasicText(
+                    // Shrinks to fit: five labels share a narrow phone's width.
+                    BasicText(
                         label,
-                        style = androidx.compose.ui.text.TextStyle(color = GhostlyColors.Text, fontWeight = FontWeight.SemiBold),
+                        style = TextStyle(color = GhostlyColors.Text, fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
-                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp),
+                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp),
                         modifier = Modifier.padding(horizontal = 2.dp),
                     )
                 }
@@ -176,36 +250,43 @@ fun SegmentedTabs(
     }
 }
 
-/** Where the selected pill of [SegmentedTabs] is, sliding on BitChord's spring (or snapping with Reduce animation). */
+/** The position of the selected pill in [SegmentedTabs]; snaps when "Reduce animation" is on. */
 @Composable
-fun rememberSegmentSlide(selected: Int): androidx.compose.runtime.State<Float> {
-    val reduceAnimation by com.ghostmikz.ghostly.data.Prefs.reduceAnimation.state.collectAsState()
-    val motion: androidx.compose.animation.core.AnimationSpec<Float> =
-        if (reduceAnimation) androidx.compose.animation.core.snap()
-        else androidx.compose.animation.core.spring(PILL_DAMPING, androidx.compose.animation.core.Spring.StiffnessMediumLow)
-    return androidx.compose.animation.core.animateFloatAsState(selected.coerceAtLeast(0).toFloat(), motion, label = "segmentStart")
+fun rememberSegmentSlide(selected: Int): State<Float> {
+    val reduceAnimation by Prefs.reduceAnimation.state.collectAsState()
+    val motion: AnimationSpec<Float> =
+        if (reduceAnimation) {
+            snap()
+        } else {
+            spring(PILL_DAMPING, Spring.StiffnessMediumLow)
+        }
+    return animateFloatAsState(selected.coerceAtLeast(0).toFloat(), motion, label = "segmentStart")
 }
 
-/** BitChord's pill spring: a little give, no wobble. */
 private const val PILL_DAMPING = 0.8f
-
-// ---------- titles ----------
 
 @Composable
 fun BigTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MaterialTheme.typography.displayLarge, color = GhostlyColors.Text,
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    Text(
+        text,
+        style = MaterialTheme.typography.displayLarge,
+        color = GhostlyColors.Text,
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
 fun ShelfTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, color = GhostlyColors.Text, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp,
-        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp))
+    Text(
+        text,
+        color = GhostlyColors.Text,
+        fontSize = 21.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.3).sp,
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
+    )
 }
 
-// ---------- rows and cards ----------
-
-/** One song: cover, title, artist, length and a menu. Thin divider under the text like BitChord. */
 @Composable
 fun SongRow(
     song: Song,
@@ -214,21 +295,26 @@ fun SongRow(
     menu: @Composable (onDismiss: () -> Unit) -> Unit,
     trackNumber: Int? = null,
     onPlayNext: (() -> Unit)? = null,
-    /** Long-press picks songs for the selection bar; while any are picked, taps pick too. */
+    /** Long-press picks songs; while any are picked, taps pick too. */
     selection: SongSelection? = null,
 ) {
     val selecting = selection != null && selection.active
     val tick = rememberTick()
     val picked = selecting && selection!!.contains(song.id)
     val tap = if (selecting) ({ selection!!.toggle(song.id) }) else onClick
-    val longPress: (() -> Unit)? = selection?.let { sel -> { tick(); sel.toggle(song.id) } }
-    val swipe by com.ghostmikz.ghostly.data.Prefs.swipePlayNext.state.collectAsState()
+    val longPress: (() -> Unit)? = selection?.let { sel ->
+        {
+            tick()
+            sel.toggle(song.id)
+        }
+    }
+    val swipe by Prefs.swipePlayNext.state.collectAsState()
     if (onPlayNext == null || !swipe || selecting) {
         SongRowContent(song, playing, tap, menu, trackNumber, longPress, if (selecting) picked else null)
         return
     }
-    // "Play next on swipe": drag the row to the right to queue it next; it springs back.
-    val context = androidx.compose.ui.platform.LocalContext.current
+    // "Play next on swipe": dragging the row right queues it next.
+    val context = LocalContext.current
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
         if (v == SwipeToDismissBoxValue.StartToEnd) {
             onPlayNext()
@@ -236,15 +322,21 @@ fun SongRow(
         }
         false
     })
-    // Only solid while it is being dragged, so a page's colour backdrop shows through a still row.
+    // Only opaque while dragged, so a page's colour backdrop shows through a still row.
     val dragging = state.dismissDirection != SwipeToDismissBoxValue.Settled
     SwipeToDismissBox(
-        state, enableDismissFromEndToStart = false,
+        state,
+        enableDismissFromEndToStart = false,
         backgroundContent = {
-            if (dragging) Row(Modifier.fillMaxSize().background(GhostlyColors.CardHigh).padding(start = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(BitChordIcons.Queue, null, tint = GhostlyColors.Text, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Play Next", color = GhostlyColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            if (dragging) {
+                Row(
+                    Modifier.fillMaxSize().background(GhostlyColors.CardHigh).padding(start = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(BitChordIcons.Queue, null, tint = GhostlyColors.Text, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Play Next", color = GhostlyColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         },
     ) {
@@ -262,14 +354,16 @@ private fun SongRowContent(
     menu: @Composable (onDismiss: () -> Unit) -> Unit,
     trackNumber: Int?,
     onLongClick: (() -> Unit)?,
-    /** Null outside selection; otherwise whether this row is picked. */
+    /** Null when not selecting. */
     picked: Boolean?,
 ) {
     var open by remember { mutableStateOf(false) }
-    // BitChord's album rows: the playing one fades to the accent, with a faint
-    // wash of it behind. Its library lists leave the playing row plain, as here.
+    // Only album rows tint the playing track; library lists leave it plain.
     val tinted = trackNumber != null && playing
-    val titleColor by animateColorAsState(if (tinted) GhostlyColors.Accent else GhostlyColors.Text, label = "song row title")
+    val titleColor by animateColorAsState(
+        if (tinted) GhostlyColors.Accent else GhostlyColors.Text,
+        label = "song row title",
+    )
     val rowBackground by animateColorAsState(
         when {
             picked == true -> GhostlyColors.Text.copy(alpha = 0.10f)
@@ -285,14 +379,24 @@ private fun SongRowContent(
     ) {
         if (trackNumber != null) {
             Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
-                if (playing) EqBars(Modifier.size(16.dp))
-                else Text(if (trackNumber > 0) "$trackNumber" else "-", color = GhostlyColors.TextSecondary, fontSize = 16.sp)
+                if (playing) {
+                    EqBars(Modifier.size(16.dp))
+                } else {
+                    Text(
+                        if (trackNumber > 0) "$trackNumber" else "-",
+                        color = GhostlyColors.TextSecondary,
+                        fontSize = 16.sp,
+                    )
+                }
             }
         } else {
             Box(Modifier.size(52.dp)) {
                 AlbumArt(song, Modifier.fillMaxSize(), corner = 6.dp)
                 if (playing) {
-                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Color(0x99000000)), Alignment.Center) {
+                    Box(
+                        Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)).background(Color(0x99000000)),
+                        Alignment.Center,
+                    ) {
                         EqBars(Modifier.size(20.dp), Color.White)
                     }
                 }
@@ -301,18 +405,42 @@ private fun SongRowContent(
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(song.title, color = titleColor, fontSize = 17.sp, fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(song.artist, color = GhostlyColors.TextSecondary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        song.title,
+                        color = titleColor,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        song.artist,
+                        color = GhostlyColors.TextSecondary,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Text(formatTime(song.durationMs), color = GhostlyColors.TextSecondary, fontSize = 15.sp,
-                    modifier = Modifier.padding(start = 8.dp))
+                Text(
+                    formatTime(song.durationMs),
+                    color = GhostlyColors.TextSecondary,
+                    fontSize = 15.sp,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
                 if (picked != null) {
                     Box(Modifier.size(48.dp), Alignment.Center) { PickedMark(picked) }
-                } else Box {
-                    IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, "More", tint = GhostlyColors.Text) }
-                    DropdownMenu(expanded = open, onDismissRequest = { open = false },
-                        containerColor = GhostlyColors.Card, shape = RoundedCornerShape(14.dp)) { menu { open = false } }
+                } else {
+                    Box {
+                        IconButton(onClick = { open = true }) {
+                            Icon(Icons.Rounded.MoreVert, "More", tint = GhostlyColors.Text)
+                        }
+                        DropdownMenu(
+                            expanded = open,
+                            onDismissRequest = { open = false },
+                            containerColor = GhostlyColors.Card,
+                            shape = RoundedCornerShape(14.dp),
+                        ) { menu { open = false } }
+                    }
                 }
             }
             HorizontalDivider(thickness = 0.5.dp, color = GhostlyColors.Divider)
@@ -320,17 +448,36 @@ private fun SongRowContent(
     }
 }
 
-/** Square cover with two lines of text under it, for the sideways shelves. */
 @Composable
-fun SquareCard(song: Song?, title: String, subtitle: String, width: Dp = 160.dp, round: Boolean = false, onClick: () -> Unit) {
+fun SquareCard(
+    song: Song?,
+    title: String,
+    subtitle: String,
+    width: Dp = 160.dp,
+    round: Boolean = false,
+    onClick: () -> Unit,
+) {
     Column(Modifier.width(width).bounceClick(scaleDown = 0.95f, onClick = onClick)) {
         AlbumArt(song, Modifier.size(width), corner = if (round) width / 2 else 10.dp, px = 400)
         Spacer(Modifier.height(8.dp))
-        Text(title, color = GhostlyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = if (round) Modifier.align(Alignment.CenterHorizontally) else Modifier)
+        Text(
+            title,
+            color = GhostlyColors.Text,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = if (round) Modifier.align(Alignment.CenterHorizontally) else Modifier,
+        )
         if (subtitle.isNotEmpty()) {
-            Text(subtitle, color = GhostlyColors.TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = if (round) Modifier.align(Alignment.CenterHorizontally) else Modifier)
+            Text(
+                subtitle,
+                color = GhostlyColors.TextSecondary,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (round) Modifier.align(Alignment.CenterHorizontally) else Modifier,
+            )
         }
     }
 }
@@ -339,41 +486,45 @@ fun SquareCard(song: Song?, title: String, subtitle: String, width: Dp = 160.dp,
 fun <T> Shelf(title: String, items: List<T>, key: (T) -> Any, card: @Composable (T) -> Unit) {
     if (items.isEmpty()) return
     ShelfTitle(title)
-    // A keyed row holds on to the card it showed first, so a song that just moved to
-    // the front (Recently Played) would land off screen to the left: go back to it.
-    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    // A keyed row stays on the card it showed first, so a song that just moved to the front would land
+    // off screen: scroll back to it.
+    val state = rememberLazyListState()
     val first = key(items.first())
     LaunchedEffect(first) { state.scrollToItem(0) }
-    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyRow(
+        state = state,
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
         items(items, key = key) { card(it) }
     }
 }
 
-/** Plain row with an icon, label and chevron (Library's "Liked", "Recently Played"). */
 @Composable
 fun NavRow(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Icon(icon, null, tint = GhostlyColors.Text, modifier = Modifier.size(26.dp))
         Column(Modifier.weight(1f).padding(start = 22.dp)) {
             Row(Modifier.padding(vertical = 16.dp, horizontal = 0.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, color = GhostlyColors.Text, fontSize = 19.sp, modifier = Modifier.weight(1f))
-                Icon(BitChordIcons.ChevronRight, null, tint = GhostlyColors.TextSecondary,
-                    modifier = Modifier.padding(end = 16.dp).size(18.dp))
+                Icon(
+                    BitChordIcons.ChevronRight,
+                    null,
+                    tint = GhostlyColors.TextSecondary,
+                    modifier = Modifier.padding(end = 16.dp).size(18.dp),
+                )
             }
             HorizontalDivider(thickness = 0.5.dp, color = GhostlyColors.Divider)
         }
     }
 }
 
-// ---------- floating bars ----------
-
 data class TabItem(val label: String, val icon: ImageVector)
 
-/**
- * The default floating tab bar: BitChord's FloatingBottomBar. A frosted bar whose
- * pill rides a spring (damping 0.72, stiffness 320) and stretches while it is
- * behind where it is going; the chosen icon grows 8% on the same spring.
- */
+/** The default floating tab bar. Its pill rides a spring and stretches while it lags behind its target. */
 @Composable
 fun FloatingTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val motion = motionOn()
@@ -383,13 +534,13 @@ fun FloatingTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, 
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var rowSize by remember { mutableStateOf(IntSize.Zero) }
     val gapPx = with(density) { 6.dp.toPx() }
-    val n = tabs.size
-    val tabWidthPx = if (rowSize.width > 0) (rowSize.width - gapPx * (n - 1)) / n else 0f
-    val stepPx = if (rowSize.width > 0) (rowSize.width + gapPx) / n else 0f
+    val tabCount = tabs.size
+    val tabWidthPx = if (rowSize.width > 0) (rowSize.width - gapPx * (tabCount - 1)) / tabCount else 0f
+    val stepPx = if (rowSize.width > 0) (rowSize.width + gapPx) / tabCount else 0f
     val target = if (stepPx > 0f) selected * stepPx + dragOffset else 0f
     val offset by animateFloatAsState(target, spec, label = "pillOffset")
-    // how much of a tab's stride the pill is still behind; the stretch follows only this
-    val lag = if (stepPx > 0f) (kotlin.math.abs(target - offset) / stepPx).coerceIn(0f, 1f) else 0f
+    // How much of a tab's stride the pill is still behind.
+    val lag = if (stepPx > 0f) (abs(target - offset) / stepPx).coerceIn(0f, 1f) else 0f
     LaunchedEffect(selected) { dragOffset = 0f }
     val currentStep by rememberUpdatedState(stepPx)
     val currentSelected by rememberUpdatedState(selected)
@@ -397,7 +548,11 @@ fun FloatingTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, 
 
     Box(
         modifier.fillMaxWidth().clip(CircleShape).frosted(CircleShape, GhostlyColors.Surface)
-            .border(GLASS_EDGE_WIDTH, if (LocalPalette.current.isDark) GLASS_EDGE_COLOR else GhostlyColors.BarBorder, CircleShape)
+            .border(
+                GLASS_EDGE_WIDTH,
+                if (LocalPalette.current.isDark) GLASS_EDGE_COLOR else GhostlyColors.BarBorder,
+                CircleShape,
+            )
             .padding(4.dp),
     ) {
         if (tabWidthPx > 0f) {
@@ -418,12 +573,16 @@ fun FloatingTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, 
                     var start = currentSelected
                     var lastTab = currentSelected
                     detectHorizontalDragGestures(
-                        onDragStart = { total = 0f; start = currentSelected; lastTab = start },
+                        onDragStart = {
+                            total = 0f
+                            start = currentSelected
+                            lastTab = start
+                        },
                         onDragCancel = { dragOffset = 0f },
                         onDragEnd = {
                             val step = currentStep
                             if (step > 0f) {
-                                val i = (start + total / step).coerceIn(0f, (n - 1).toFloat()).roundToInt()
+                                val i = (start + total / step).coerceIn(0f, (tabCount - 1).toFloat()).roundToInt()
                                 if (i != currentSelected) choose(i)
                             }
                             dragOffset = 0f
@@ -432,25 +591,50 @@ fun FloatingTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, 
                         val step = currentStep
                         if (step <= 0f) return@detectHorizontalDragGestures
                         total += delta
-                        val at = (start + total / step).coerceIn(0f, (n - 1).toFloat())
-                        dragOffset = at * step - currentSelected * step
-                        if (at.roundToInt() != lastTab) { lastTab = at.roundToInt(); tick() }
+                        val position = (start + total / step).coerceIn(0f, (tabCount - 1).toFloat())
+                        dragOffset = position * step - currentSelected * step
+                        if (position.roundToInt() != lastTab) {
+                            lastTab = position.roundToInt()
+                            tick()
+                        }
                     }
                 },
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEachIndexed { i, tab ->
-                val on = i == selected
-                val scale by animateFloatAsState(if (on) 1.08f else 1f, spec, label = "tabScale")
-                val tint by animateColorAsState(if (on) GhostlyColors.Text else GhostlyColors.TextSecondary, tween(200), label = "tabTint")
+                val isSelected = i == selected
+                val scale by animateFloatAsState(if (isSelected) 1.08f else 1f, spec, label = "tabScale")
+                val tint by animateColorAsState(
+                    if (isSelected) GhostlyColors.Text else GhostlyColors.TextSecondary,
+                    tween(200),
+                    label = "tabTint",
+                )
                 Column(
-                    Modifier.weight(1f).clip(CircleShape).plainClick { if (!on) tick(); onSelect(i) }.padding(vertical = 6.5.dp),
+                    Modifier.weight(1f).clip(CircleShape).plainClick {
+                        if (!isSelected) tick()
+                        onSelect(i)
+                    }.padding(vertical = 6.5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(tab.icon, tab.label, tint = tint, modifier = Modifier.size(28.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+                    Icon(
+                        tab.icon,
+                        tab.label,
+                        tint = tint,
+                        modifier = Modifier.size(28.dp).graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        },
+                    )
                     Spacer(Modifier.height(1.dp))
-                    Text(tab.label, color = tint, fontSize = 10.sp, letterSpacing = 0.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(
+                        tab.label,
+                        color = tint,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
                 }
             }
         }
@@ -458,9 +642,8 @@ fun FloatingTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, 
 }
 
 /**
- * The Liquid Glass tab bar: BitChord's FloatingTabBar. The bar is real glass, and the
- * selection pill (PillMotion.kt) lifts into a lens that refracts the bar and its tabs
- * while it travels, squashing with its acceleration, then lands flat.
+ * The Liquid Glass tab bar. The selection pill (PillMotion.kt) lifts into a lens while it travels,
+ * then lands flat.
  */
 @Composable
 fun GlassTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
@@ -472,8 +655,8 @@ fun GlassTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, mod
     pill.reduceMotion = !motion
     LaunchedEffect(selected) { pill.animateTo(selected) }
     val choose by rememberUpdatedState(onSelect)
-    val reduceBlur by com.ghostmikz.ghostly.data.Prefs.reduceBlur.state.collectAsState()
-    // The lens samples the recorded page; without it the flat pill carries the motion alone.
+    val reduceBlur by Prefs.reduceBlur.state.collectAsState()
+    // The lens samples the recorded page, so without one only the flat pill is drawn.
     val glassPill = isGlassSupported() && !reduceBlur && LocalAppBackdrop.current != null
     val barGlass = rememberLayerBackdrop()
     val tabRow = rememberLayerBackdrop()
@@ -486,11 +669,11 @@ fun GlassTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, mod
     val padPx = with(density) { 4.dp.toPx() }
     val rowH = rowSize.height.toFloat()
     val restSize = Size(stepPx, rowH)
-    // lifted: as tall as the whole bar plus BitChord's 9dp, keeping the tab's proportions
+    // As tall as the whole bar plus the growth, keeping the tab's proportions.
     val liftedH = rowH + padPx * 2 + with(density) { PILL_GROW_HEIGHT.toPx() }
     val liftedSize = if (rowH > 0f) Size(liftedH * stepPx / rowH, liftedH) else restSize
 
-    // Unclipped: the lifted lens stands past the bar's edges, so it is drawn over the bar.
+    // Unclipped, because the lifted lens reaches past the bar's edges.
     Box(modifier.fillMaxWidth()) {
         CompositionLocalProvider(LocalGlassExport provides barGlass) {
             Box(Modifier.fillMaxWidth().height(64.dp).clip(CircleShape).liquidGlass(CircleShape).padding(4.dp)) {
@@ -508,32 +691,61 @@ fun GlassTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, mod
                         .pointerInput(tabs.size) {
                             var last = -1
                             detectHorizontalDragGestures(
-                                onDragStart = { o -> pill.startDrag(); last = (o.x / (size.width / tabs.size)).toInt() },
+                                onDragStart = { offset ->
+                                    pill.startDrag()
+                                    last = (offset.x / (size.width / tabs.size)).toInt()
+                                },
                                 onDragEnd = {
                                     val i = pill.position.roundToInt().coerceIn(0, tabs.lastIndex)
-                                    pill.release(i); choose(i)
+                                    pill.release(i)
+                                    choose(i)
                                 },
                                 onDragCancel = { pill.release(pill.index) },
                             ) { change, _ ->
                                 val step = size.width.toFloat() / tabs.size
                                 pill.dragTo((change.position.x / step - 0.5f).coerceIn(0f, tabs.lastIndex.toFloat()))
                                 val over = (change.position.x / step).toInt().coerceIn(0, tabs.lastIndex)
-                                if (over != last) { last = over; tick() }
+                                if (over != last) {
+                                    last = over
+                                    tick()
+                                }
                             }
                         },
                 ) {
                     tabs.forEachIndexed { i, tab ->
-                        val on = i == selected
-                        val scale by animateFloatAsState(if (on) 1.08f else 1f, spec, label = "glassTabScale")
-                        val fg by animateColorAsState(if (on) content else content.copy(alpha = 0.65f), tween(200), label = "glassTabFg")
+                        val isSelected = i == selected
+                        val scale by animateFloatAsState(if (isSelected) 1.08f else 1f, spec, label = "glassTabScale")
+                        val contentColor by animateColorAsState(
+                            if (isSelected) content else content.copy(alpha = 0.65f),
+                            tween(200),
+                            label = "glassTabFg",
+                        )
                         Column(
                             Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
-                                .plainClick { if (i != selected) tick(); onSelect(i) },
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                                .plainClick {
+                                    if (i != selected) tick()
+                                    onSelect(i)
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                         ) {
-                            Icon(tab.icon, tab.label, tint = fg, modifier = Modifier.size(26.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+                            Icon(
+                                tab.icon,
+                                tab.label,
+                                tint = contentColor,
+                                modifier = Modifier.size(26.dp).graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                },
+                            )
                             Spacer(Modifier.height(1.dp))
-                            Text(tab.label, color = fg, fontSize = 10.sp, letterSpacing = 0.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                tab.label,
+                                color = contentColor,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
                 }
@@ -541,7 +753,10 @@ fun GlassTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, mod
         }
         if (glassPill && stepPx > 0f && !pill.isFlat) {
             GlassSelectionPill(
-                motion = pill, fillColor = glassIndicatorColor(), barGlass = barGlass, tabRow = tabRow,
+                motion = pill,
+                fillColor = glassIndicatorColor(),
+                barGlass = barGlass,
+                tabRow = tabRow,
                 modifier = Modifier.matchParentSize().pillPlacement(
                     center = { Offset(pill.position * stepPx + stepPx / 2f + padPx, rowH / 2f + padPx) },
                     size = { pill.liveSize(restSize, liftedSize) },
@@ -551,7 +766,7 @@ fun GlassTabBar(tabs: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, mod
     }
 }
 
-/** The tab bar shrunk to one round button while scrolling down; tap it to bring the bar back. */
+/** The tab bar shrunk to one round button while scrolling down; a tap brings it back. */
 @Composable
 fun TabBubble(tab: TabItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
@@ -563,10 +778,14 @@ fun TabBubble(tab: TabItem, onClick: () -> Unit, modifier: Modifier = Modifier) 
 /** Floating mini player that sits above the tab bar. */
 @Composable
 fun MiniPlayer(
-    state: PlayerState, vm: PlayerViewModel, onOpen: () -> Unit, modifier: Modifier = Modifier,
-    sidePadding: Dp = 18.dp, dragModifier: Modifier = Modifier,
-    /** Where the cover is, so the player's cover can fly to and from it (BitChord's PlayerDock). */
-    onArtPlaced: (androidx.compose.ui.layout.LayoutCoordinates) -> Unit = {},
+    state: PlayerState,
+    vm: PlayerViewModel,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    sidePadding: Dp = 18.dp,
+    dragModifier: Modifier = Modifier,
+    /** Where the cover is, so the player's cover can fly to and from it. */
+    onArtPlaced: (LayoutCoordinates) -> Unit = {},
     /** True while the player's own cover is in flight over this one. */
     hideArt: () -> Boolean = { false },
 ) {
@@ -586,58 +805,77 @@ fun MiniPlayer(
             corner = 8.dp,
         )
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(song.title, color = GhostlyColors.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.artist, color = GhostlyColors.TextSecondary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                song.title,
+                color = GhostlyColors.Text,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                song.artist,
+                color = GhostlyColors.TextSecondary,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Icon(
             painterResource(if (state.isPlaying) R.drawable.ic_player_pause else R.drawable.ic_player_play),
-            "Play or pause", tint = GhostlyColors.Text,
+            "Play or pause",
+            tint = GhostlyColors.Text,
             modifier = Modifier.size(44.dp).bounceClick(scaleDown = 0.8f) { vm.togglePlay() }.padding(4.dp),
         )
         Spacer(Modifier.width(8.dp))
         Icon(
-            painterResource(R.drawable.ic_player_next), "Next", tint = GhostlyColors.Text,
+            painterResource(R.drawable.ic_player_next),
+            "Next",
+            tint = GhostlyColors.Text,
             modifier = Modifier.size(44.dp).bounceClick(scaleDown = 0.8f) { vm.next() }.padding(4.dp),
         )
     }
 }
 
-// ---------- menu items shared by song rows ----------
-
 @Composable
 fun SongMenuItems(song: Song, actions: LibraryActions, onDismiss: () -> Unit) {
-    val favs by com.ghostmikz.ghostly.data.History.favorites.collectAsState()
+    val favs by History.favorites.collectAsState()
     val fav = song.id in favs
+
     @Composable
     fun item(text: String, icon: ImageVector, run: () -> Unit) = DropdownMenuItem(
         text = { Text(text, color = GhostlyColors.Text) },
         leadingIcon = { Icon(icon, null, tint = GhostlyColors.Text, modifier = Modifier.size(20.dp)) },
-        onClick = { onDismiss(); run() },
+        onClick = {
+            onDismiss()
+            run()
+        },
     )
-    item("Play next", BitChordIcons.Queue) { actions.playNext(song); QueueNotice.show("Song will play next") }
+    item("Play next", BitChordIcons.Queue) {
+        actions.playNext(song)
+        QueueNotice.show("Song will play next")
+    }
     item("Add to playlist", BitChordIcons.Plus) { actions.addToPlaylist(listOf(song)) }
     actions.removeFromPlaylist?.let { remove -> item("Remove from playlist", BitChordIcons.Library) { remove(song) } }
     item(if (fav) "Remove from Liked" else "Like", if (fav) BitChordIcons.StarFilled else BitChordIcons.Star) {
-        com.ghostmikz.ghostly.data.History.toggleFavorite(song.id)
+        History.toggleFavorite(song.id)
     }
     item("Go to album", BitChordIcons.Library) { actions.openAlbum(song.albumId) }
     item("Go to artist", BitChordIcons.MusicNote) { actions.openArtist(song.artist) }
-    if (com.ghostmikz.ghostly.data.TagWriter.canEdit(song)) {
-        item("Edit tags", androidx.compose.material.icons.Icons.Outlined.Edit) { TagEditing.open(song) }
+    if (TagWriter.canEdit(song)) {
+        item("Edit tags", Icons.Outlined.Edit) { TagEditing.open(song) }
     }
 }
 
-/** Is music playing right now? Lets the equalizer bars stand still while paused. */
-val LocalIsPlaying = androidx.compose.runtime.compositionLocalOf { true }
+/** Lets the equalizer bars stand still while paused. */
+val LocalIsPlaying = compositionLocalOf { true }
 
 /** Three bouncing bars that mark the current song; they freeze while paused. */
 @Composable
 fun EqBars(modifier: Modifier = Modifier, color: Color = GhostlyColors.Text) {
     val moving = LocalIsPlaying.current
-    // Only ticks while playing: paused bars are still, so nothing should keep
-    // drawing frames for them. Read in the draw block, so it redraws, not recomposes.
-    val phase = remember { androidx.compose.animation.core.Animatable(0f) }
+    // Only ticks while playing, and is read in the draw phase, so paused bars cost no frames.
+    val phase = remember { Animatable(0f) }
     LaunchedEffect(moving) {
         while (moving) {
             phase.snapTo(0f)
@@ -647,69 +885,57 @@ fun EqBars(modifier: Modifier = Modifier, color: Color = GhostlyColors.Text) {
     Canvas(modifier) {
         val bar = size.width / 5
         listOf(0f, 0.33f, 0.66f).forEachIndexed { i, offset ->
-            val wave = if (moving) kotlin.math.abs(kotlin.math.sin((phase.value + offset) * Math.PI)).toFloat() else 0.25f + 0.25f * i
+            val wave = if (moving) abs(sin((phase.value + offset) * Math.PI)).toFloat() else 0.25f + 0.25f * i
             val h = size.height * (0.35f + 0.65f * wave)
             drawRoundRect(
-                color, Offset(bar * (i * 2), size.height - h),
-                Size(bar, h), CornerRadius(bar / 2, bar / 2),
+                color,
+                Offset(bar * (i * 2), size.height - h),
+                Size(bar, h),
+                CornerRadius(bar / 2, bar / 2),
             )
         }
     }
 }
 
-// ---------- the floor under the floating bars ----------
-
-/** The strip the tab bar alone needs, above the gesture inset (BitChord). */
+/** The strip the tab bar alone needs, above the gesture inset. */
 private val FADE_HEIGHT = 180.dp
 
 /** Taller once the mini player is stacked on top of the tab bar. */
 private val FADE_HEIGHT_WITH_MINI_PLAYER = 254.dp
 
-/**
- * How many colour stops the ramp is cut into: a two-stop gradient is the wrong
- * curve, and across a strip this tall it bands visibly on an 8-bit display.
- */
+/** A two-stop gradient bands visibly across a strip this tall on an 8-bit display. */
 private const val FADE_STOPS = 16
 
-/**
- * BitChord's BottomFadeScrim: the page's own colour, faded in from nothing at
- * the top to solid at the very bottom, under the floating bars. It grows with
- * the mini player rather than snapping ahead of it.
- */
+/** The page's own colour, fading in from the top to solid at the bottom, under the floating bars. */
 @Composable
-fun BottomFadeScrim(modifier: Modifier = Modifier, withMiniPlayer: Boolean, inset: androidx.compose.ui.unit.Dp) {
-    val height by androidx.compose.animation.core.animateDpAsState(
+fun BottomFadeScrim(modifier: Modifier = Modifier, withMiniPlayer: Boolean, inset: Dp) {
+    val height by animateDpAsState(
         inset + if (withMiniPlayer) FADE_HEIGHT_WITH_MINI_PLAYER else FADE_HEIGHT,
-        // Matches the beat the mini player takes to appear.
-        androidx.compose.animation.core.tween(220),
+        tween(220),
         label = "bottomScrimHeight",
     )
     val pageColor = GhostlyColors.Background
     val brush = remember(pageColor) {
-        // A cubic ease-in rather than a straight ramp: the alpha holds under a few
-        // percent for the first half, so the eye can't find where the layer starts.
-        androidx.compose.ui.graphics.Brush.verticalGradient(
+        // Cubic ease-in, so the eye can't find where the layer starts.
+        Brush.verticalGradient(
             colorStops = Array(FADE_STOPS) { i ->
                 val t = i / (FADE_STOPS - 1f)
-                t to pageColor.copy(alpha = androidx.compose.animation.core.EaseInCubic.transform(t))
+                t to pageColor.copy(alpha = EaseInCubic.transform(t))
             },
         )
     }
     Box(modifier.fillMaxWidth().height(height).background(brush))
 }
 
-// ---------- queue notices ----------
-
 /**
- * BitChord's QueueActionNotice: a brief confirmation ("Song will play next")
- * shown just above the mini player. Each one has its own id, so repeating the
- * same action restarts its lifetime.
+ * A brief confirmation shown above the mini player. Each notice has its own id, so repeating an
+ * action restarts its lifetime.
  */
 object QueueNotice {
     data class Notice(val id: Int, val message: String)
 
-    private val _current = kotlinx.coroutines.flow.MutableStateFlow<Notice?>(null)
-    val current: kotlinx.coroutines.flow.StateFlow<Notice?> = _current
+    private val _current = MutableStateFlow<Notice?>(null)
+    val current: StateFlow<Notice?> = _current
     private var nextId = 0
 
     fun show(message: String) {
@@ -722,24 +948,24 @@ object QueueNotice {
     }
 }
 
-/** Where [QueueNotice]s appear: fades and slides up, gone after three seconds (BitChord). */
+/** Where [QueueNotice]s appear. */
 @Composable
 fun QueueNoticeHost(modifier: Modifier = Modifier) {
     val notice by QueueNotice.current.collectAsState()
-    val reduceAnimation by com.ghostmikz.ghostly.data.Prefs.reduceAnimation.state.collectAsState()
+    val reduceAnimation by Prefs.reduceAnimation.state.collectAsState()
     LaunchedEffect(notice?.id) {
         val shown = notice ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(3_000)
+        delay(3_000)
         QueueNotice.dismiss(shown.id)
     }
-    androidx.compose.animation.AnimatedContent(
+    AnimatedContent(
         targetState = notice,
         transitionSpec = {
             if (reduceAnimation) {
-                androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                EnterTransition.None togetherWith ExitTransition.None
             } else {
-                (androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 2 }) togetherWith
-                    (androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it / 2 })
+                (fadeIn() + slideInVertically { it / 2 }) togetherWith
+                    (fadeOut() + slideOutVertically { it / 2 })
             }
         },
         contentKey = { it?.id },
@@ -747,21 +973,23 @@ fun QueueNoticeHost(modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth(),
     ) { current ->
         if (current != null) {
-            androidx.compose.material3.Surface(
+            Surface(
                 color = Color(0xFF282828),
                 contentColor = Color.White,
                 shape = RoundedCornerShape(5.dp),
                 shadowElevation = 4.dp,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)
-                    .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                    .semantics { liveRegion = LiveRegionMode.Polite },
             ) {
-                Text(current.message, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp))
+                Text(
+                    current.message,
+                    fontSize = 16.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                )
             }
         }
     }
 }
-
-// ---------- switch ----------
 
 private val SwitchTrackWidth = 64.dp
 private val SwitchTrackHeight = 28.dp
@@ -770,21 +998,28 @@ private val SwitchThumbHeight = 24.dp
 private val SwitchThumbPadding = 2.dp
 
 /**
- * BitChord's IosSwitch: a wide green capsule and a white pill of a thumb, which
- * stretches a little toward where it is going while pressed. It buzzes when
- * [checked] flips rather than when it is tapped, since the row around it toggles
- * too. A null [onCheckedChange] makes it a read-out; the row owns the tap.
+ * An iOS-style switch. Buzzes when [checked] flips rather than on tap, since the row around it
+ * toggles too. A null [onCheckedChange] makes it read-only.
  */
 @Composable
-fun IosSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
+fun IosSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
     val dark = GhostlyColors.Background.luminance() < 0.5f
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val position by androidx.compose.animation.core.animateFloatAsState(
-        if (checked) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 700f), label = "iosSwitchThumb",
+    val position by animateFloatAsState(
+        if (checked) 1f else 0f,
+        spring(dampingRatio = 0.78f, stiffness = 700f),
+        label = "iosSwitchThumb",
     )
-    val stretch by androidx.compose.animation.core.animateFloatAsState(
-        if (pressed) 1.18f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 900f), label = "iosSwitchStretch",
+    val stretch by animateFloatAsState(
+        if (pressed) 1.18f else 1f,
+        spring(dampingRatio = 0.7f, stiffness = 900f),
+        label = "iosSwitchStretch",
     )
     val track by animateColorAsState(
         when {
@@ -794,15 +1029,19 @@ fun IosSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier:
         },
         label = "iosSwitchTrack",
     )
-    val ltr = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Ltr
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    // Skips the first run, so a switch scrolling into view stays quiet.
+    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val haptics = LocalHapticFeedback.current
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(checked) {
-        if (settled) haptics.performHapticFeedback(
-            if (checked) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn
-            else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff,
-        )
+        if (settled) {
+            haptics.performHapticFeedback(
+                if (checked) {
+                    HapticFeedbackType.ToggleOn
+                } else {
+                    HapticFeedbackType.ToggleOff
+                },
+            )
+        }
         settled = true
     }
     Box(
@@ -811,8 +1050,12 @@ fun IosSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier:
             .then(
                 if (onCheckedChange != null) {
                     Modifier.minimumInteractiveComponentSize().toggleable(
-                        value = checked, enabled = enabled, interactionSource = interaction, indication = null,
-                        role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onCheckedChange,
+                        value = checked,
+                        enabled = enabled,
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Switch,
+                        onValueChange = onCheckedChange,
                     )
                 } else {
                     Modifier
@@ -829,9 +1072,8 @@ fun IosSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier:
                     val travel = (SwitchTrackWidth - SwitchThumbWidth - SwitchThumbPadding * 2).toPx()
                     val x = SwitchThumbPadding.toPx() + travel * position
                     translationX = if (ltr) x else -x
-                    // Grows from the edge it is leaving, so the stretch reads as
-                    // reaching toward the other side.
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (checked == ltr) 1f else 0f, 0.5f)
+                    // Grows from the edge it is leaving, so the stretch reaches toward the other side.
+                    transformOrigin = TransformOrigin(if (checked == ltr) 1f else 0f, 0.5f)
                     scaleX = stretch
                 }
                 .size(SwitchThumbWidth, SwitchThumbHeight)
@@ -841,117 +1083,126 @@ fun IosSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier:
     }
 }
 
-// ---------- locate the playing song ----------
-
 /** The song list on screen, and its row that is playing, for [LocatePlayingButton]. */
 object LocateTarget {
-    class Target(val listState: androidx.compose.foundation.lazy.LazyListState, val row: Int?)
+    class Target(val listState: LazyListState, val row: Int?)
 
     internal var current by mutableStateOf<Target?>(null)
 }
 
 /**
- * Tells [LocatePlayingButton] about this song list while it is on screen. The
- * button itself is drawn over the page, not in it, so it can be glass like the
- * other floating buttons: glass samples the page, and can't sample itself.
+ * Registers this song list with [LocatePlayingButton] while it is on screen. The button is drawn
+ * over the page, not in it, because glass can't sample itself.
  */
 @Composable
-fun LocateTargetFor(listState: androidx.compose.foundation.lazy.LazyListState, playingRow: Int?) {
+fun LocateTargetFor(listState: LazyListState, playingRow: Int?) {
     val target = remember(listState, playingRow) { LocateTarget.Target(listState, playingRow) }
-    androidx.compose.runtime.DisposableEffect(target) {
+    DisposableEffect(target) {
         LocateTarget.current = target
         onDispose { if (LocateTarget.current === target) LocateTarget.current = null }
     }
 }
 
 /**
- * A round button in the corner that scrolls the song list on screen to the song
- * that is playing. It only shows while that song is in the list but out of
- * sight, and goes away again once it is on screen.
+ * Scrolls the song list on screen to the playing song. Only shown while that song is in the list
+ * but out of sight.
  */
 @Composable
 fun LocatePlayingButton(modifier: Modifier = Modifier) {
     val target = LocateTarget.current
     val listState = target?.listState
     val targetIndex = target?.row
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val reduceAnimation by com.ghostmikz.ghostly.data.Prefs.reduceAnimation.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val reduceAnimation by Prefs.reduceAnimation.state.collectAsState()
     val offScreen by remember(listState, targetIndex) {
-        androidx.compose.runtime.derivedStateOf {
+        derivedStateOf {
             val state = listState ?: return@derivedStateOf false
             val index = targetIndex ?: return@derivedStateOf false
             val info = state.layoutInfo
             val row = info.visibleItemsInfo.firstOrNull { it.index == index }
-            // Counted as out of sight until the whole row clears the bars below.
-            row == null || row.offset < info.viewportStartOffset || row.offset + row.size > info.viewportEndOffset - info.afterContentPadding
+            // Out of sight until the whole row clears the bars below.
+            row == null || row.offset < info.viewportStartOffset ||
+                row.offset + row.size > info.viewportEndOffset - info.afterContentPadding
         }
     }
     val glass = LocalLiquidGlassEnabled.current
-    androidx.compose.animation.AnimatedVisibility(
+    AnimatedVisibility(
         visible = offScreen,
         modifier = modifier,
-        enter = if (reduceAnimation) androidx.compose.animation.EnterTransition.None
-        else androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.6f),
-        exit = if (reduceAnimation) androidx.compose.animation.ExitTransition.None
-        else androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.6f),
+        enter = if (reduceAnimation) {
+            EnterTransition.None
+        } else {
+            fadeIn() + scaleIn(initialScale = 0.6f)
+        },
+        exit = if (reduceAnimation) {
+            ExitTransition.None
+        } else {
+            fadeOut() + scaleOut(targetScale = 0.6f)
+        },
     ) {
-        // The same material as the floating back and settings buttons.
         Box(
             Modifier.size(48.dp)
                 .bounceClick(scaleDown = 0.88f) {
                     val state = listState ?: return@bounceClick
                     val index = targetIndex ?: return@bounceClick
-                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     scope.launch {
-                        // Lands the row about a third of the way down, not hard
-                        // against the top under the floating buttons.
+                        // Lands the row about a third of the way down, clear of the floating buttons.
                         val lead = -state.layoutInfo.viewportSize.height / 3
                         if (reduceAnimation) state.scrollToItem(index, lead) else state.animateScrollToItem(index, lead)
                     }
                 }
                 .clip(CircleShape)
-                .then(if (glass) Modifier.liquidGlass(CircleShape) else Modifier.frosted(CircleShape, GhostlyColors.Surface))
+                .then(
+                    if (glass) {
+                        Modifier.liquidGlass(CircleShape)
+                    } else {
+                        Modifier.frosted(
+                            CircleShape,
+                            GhostlyColors.Surface,
+                        )
+                    },
+                )
                 .border(1.dp, GhostlyColors.Card, CircleShape)
                 .semantics { contentDescription = "Show the playing song" },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.MyLocation, null, tint = if (glass) glassContentColor() else GhostlyColors.Text, modifier = Modifier.size(24.dp))
+            Icon(
+                Icons.Rounded.MyLocation,
+                null,
+                tint = if (glass) glassContentColor() else GhostlyColors.Text,
+                modifier = Modifier.size(24.dp),
+            )
         }
     }
 }
 
-
-// ---------- mini player track swipe ----------
-
-/** How far a sideways swipe on the mini player has to go to change the song (BitChord). */
+/** How far a sideways swipe on the mini player has to go to change the song. */
 private val TRACK_SWIPE_THRESHOLD = 72.dp
 
 /**
- * BitChord's mini player swipe: sideways through the queue, a left swipe to the
- * next song and a right one back, matching the full player. Decided once, by the
- * way the finger is heading as it passes the touch slop: upwards is left alone
- * for the pull into the player, and a lift inside the slop is the bar's tap.
- * The song changes when the finger lifts, so one long swipe never skips twice.
+ * Swipe left for the next song, right for the previous one. The direction is decided once, at the
+ * touch slop, so upward drags still open the player. The song changes when the finger lifts, so one
+ * swipe never skips twice.
  */
 @Composable
 private fun Modifier.miniTrackSwipe(onNext: () -> Unit, onPrevious: () -> Unit): Modifier {
-    val currentNext by androidx.compose.runtime.rememberUpdatedState(onNext)
-    val currentPrevious by androidx.compose.runtime.rememberUpdatedState(onPrevious)
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val currentNext by rememberUpdatedState(onNext)
+    val currentPrevious by rememberUpdatedState(onPrevious)
+    val haptics = LocalHapticFeedback.current
     return pointerInput(Unit) {
         val threshold = TRACK_SWIPE_THRESHOLD.toPx()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val pointer = down.id
-            var sideways: androidx.compose.ui.input.pointer.PointerInputChange? = null
+            var sideways: PointerInputChange? = null
             while (sideways == null) {
                 val change = awaitPointerEvent().changes.firstOrNull { it.id == pointer } ?: return@awaitEachGesture
                 if (!change.pressed || change.isConsumed) return@awaitEachGesture
                 val moved = change.position - down.position
                 if (moved.getDistance() < viewConfiguration.touchSlop) continue
-                // Not sideways: the pull up (or nothing) has it.
-                if (kotlin.math.abs(moved.x) < kotlin.math.abs(moved.y)) return@awaitEachGesture
+                if (abs(moved.x) < abs(moved.y)) return@awaitEachGesture
                 change.consume()
                 sideways = change
             }
@@ -962,19 +1213,23 @@ private fun Modifier.miniTrackSwipe(onNext: () -> Unit, onPrevious: () -> Unit):
             }
             if (!finished) return@awaitEachGesture
             when {
-                dragged <= -threshold -> { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); currentNext() }
-                dragged >= threshold -> { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); currentPrevious() }
+                dragged <= -threshold -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    currentNext()
+                }
+
+                dragged >= threshold -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    currentPrevious()
+                }
             }
         }
     }
 }
 
-// ---------- page buttons in the top bar ----------
-
 /**
- * The round buttons a page asks for in the top bar, beside Settings (BitChord's
- * detail-page actions: search this list, sort). Drawn over the page by the app,
- * like the back and Settings buttons, so they share their glass.
+ * The round buttons a page asks for in the top bar. Drawn over the page by the app, so they share
+ * the top bar's glass.
  */
 object PageActions {
     class Action(val icon: ImageVector, val description: String, val onClick: () -> Unit)
@@ -985,22 +1240,24 @@ object PageActions {
 /** Puts [actions] in the top bar while this page is on screen. */
 @Composable
 fun PageActionsFor(actions: List<PageActions.Action>) {
-    androidx.compose.runtime.DisposableEffect(actions) {
+    DisposableEffect(actions) {
         PageActions.current = actions
         onDispose { if (PageActions.current === actions) PageActions.current = emptyList() }
     }
 }
 
-// ---------- search this list ----------
-
 /**
- * BitChord's DetailSearchField: a pill under a page's header that narrows its
- * list. Opened by a button, so it comes up focused; the cross clears the text,
- * or closes the field once there is nothing left to clear.
+ * Narrows the list under a page's header. The cross clears the text, or closes the field when it is
+ * already empty.
  */
 @Composable
-fun ListSearchField(query: String, onQueryChange: (String) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
-    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+fun ListSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Row(
         modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 10.dp).height(46.dp)
@@ -1011,11 +1268,20 @@ fun ListSearchField(query: String, onQueryChange: (String) -> Unit, onClose: () 
         Icon(BitChordIcons.Search, null, tint = GhostlyColors.TextSecondary, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text("Search this list", color = GhostlyColors.TextSecondary, fontSize = 17.sp, maxLines = 1)
-            androidx.compose.foundation.text.BasicTextField(
-                value = query, onValueChange = onQueryChange, singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(color = GhostlyColors.Text, fontSize = 17.sp, fontFamily = Inter),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(GhostlyColors.Accent),
+            if (query.isEmpty()) {
+                Text(
+                    "Search this list",
+                    color = GhostlyColors.TextSecondary,
+                    fontSize = 17.sp,
+                    maxLines = 1,
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = TextStyle(color = GhostlyColors.Text, fontSize = 17.sp, fontFamily = Inter),
+                cursorBrush = SolidColor(GhostlyColors.Accent),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         }
@@ -1023,15 +1289,16 @@ fun ListSearchField(query: String, onQueryChange: (String) -> Unit, onClose: () 
             Modifier.size(30.dp).clip(CircleShape).clickable { if (query.isEmpty()) onClose() else onQueryChange("") },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Close, if (query.isEmpty()) "Close search" else "Clear search",
-                tint = GhostlyColors.TextSecondary, modifier = Modifier.size(17.dp))
+            Icon(
+                Icons.Rounded.Close,
+                if (query.isEmpty()) "Close search" else "Clear search",
+                tint = GhostlyColors.TextSecondary,
+                modifier = Modifier.size(17.dp),
+            )
         }
     }
 }
 
-// ---------- sort a page's tracks ----------
-
-/** BitChord's SongSort for a page's track list: its own order, by title, or by when each song was added. */
 enum class SongSort(val label: String) {
     DEFAULT("Default"),
     TITLE_ASC("Title (A to Z)"),
@@ -1042,33 +1309,48 @@ enum class SongSort(val label: String) {
 
 fun List<Song>.sortedForDetail(sort: SongSort): List<Song> = when (sort) {
     SongSort.DEFAULT -> this
+
     SongSort.TITLE_ASC -> sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+
     SongSort.TITLE_DESC -> sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.title })
-    // Ties keep the page's own order.
-    SongSort.DATE_ADDED_ASC -> withIndex().sortedWith(compareBy<IndexedValue<Song>> { it.value.dateAdded }.thenBy { it.index }).map { it.value }
-    SongSort.DATE_ADDED_DESC -> withIndex().sortedWith(compareByDescending<IndexedValue<Song>> { it.value.dateAdded }.thenBy { it.index }).map { it.value }
+
+    SongSort.DATE_ADDED_ASC -> withIndex().sortedWith(
+        compareBy<IndexedValue<Song>> { it.value.dateAdded }.thenBy { it.index },
+    ).map { it.value }
+
+    SongSort.DATE_ADDED_DESC -> withIndex().sortedWith(
+        compareByDescending<IndexedValue<Song>> { it.value.dateAdded }.thenBy { it.index },
+    ).map { it.value }
 }
 
-/**
- * BitChord's track-list sort menu: Date added as one row whose arrow shows the
- * direction (up for newest first) and flips, animated, on a second tap; then
- * the other orders with a tick on the one in force.
- */
+/** The sort menu. "Date added" is one row whose arrow flips direction on a second tap. */
 @Composable
 fun SongSortMenu(expanded: Boolean, selected: SongSort, onSelect: (SongSort) -> Unit, onDismiss: () -> Unit) {
     DropdownMenu(expanded, onDismiss, containerColor = GhostlyColors.Card, shape = RoundedCornerShape(14.dp)) {
         val dateActive = selected == SongSort.DATE_ADDED_ASC || selected == SongSort.DATE_ADDED_DESC
-        val arrowRotation by androidx.compose.animation.core.animateFloatAsState(
-            if (selected == SongSort.DATE_ADDED_ASC) 180f else 0f, androidx.compose.animation.core.tween(200), label = "dateAddedArrow",
+        val arrowRotation by animateFloatAsState(
+            if (selected == SongSort.DATE_ADDED_ASC) 180f else 0f,
+            tween(200),
+            label = "dateAddedArrow",
         )
         DropdownMenuItem(
             text = { Text("Date added", color = GhostlyColors.Text) },
             trailingIcon = if (dateActive) {
-                { Icon(Icons.Rounded.ArrowUpward, null, tint = GhostlyColors.Accent, modifier = Modifier.rotate(arrowRotation)) }
-            } else null,
+                {
+                    Icon(
+                        Icons.Rounded.ArrowUpward,
+                        null,
+                        tint = GhostlyColors.Accent,
+                        modifier = Modifier.rotate(arrowRotation),
+                    )
+                }
+            } else {
+                null
+            },
             onClick = {
-                // First tap: newest first. Again: flip the direction.
-                onSelect(if (selected == SongSort.DATE_ADDED_DESC) SongSort.DATE_ADDED_ASC else SongSort.DATE_ADDED_DESC)
+                onSelect(
+                    if (selected == SongSort.DATE_ADDED_DESC) SongSort.DATE_ADDED_ASC else SongSort.DATE_ADDED_DESC,
+                )
             },
         )
         SongSort.entries.filter { it != SongSort.DATE_ADDED_ASC && it != SongSort.DATE_ADDED_DESC }.forEach { option ->
@@ -1076,8 +1358,13 @@ fun SongSortMenu(expanded: Boolean, selected: SongSort, onSelect: (SongSort) -> 
                 text = { Text(option.label, color = GhostlyColors.Text) },
                 trailingIcon = if (option == selected) {
                     { Icon(Icons.Rounded.Check, null, tint = GhostlyColors.Accent) }
-                } else null,
-                onClick = { onSelect(option); onDismiss() },
+                } else {
+                    null
+                },
+                onClick = {
+                    onSelect(option)
+                    onDismiss()
+                },
             )
         }
     }

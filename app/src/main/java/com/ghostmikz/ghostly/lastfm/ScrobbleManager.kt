@@ -1,18 +1,15 @@
 // Ported from BitChord's ScrobbleManager (https://github.com/kushagrasinghx/BitChord, GPLv3).
-// BitChord's Song carries its length as "M:SS" text; a local file's length is
-// known exactly, so [ScrobbleTrack] carries milliseconds instead.
 package com.ghostmikz.ghostly.lastfm
 
 import android.util.Log
+import kotlin.math.min
+import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.min
-import kotlin.math.roundToLong
 
-/** What the scrobbler needs to know about the track that is playing. */
 data class ScrobbleTrack(
     val id: String,
     val title: String,
@@ -21,15 +18,22 @@ data class ScrobbleTrack(
     val durationMs: Long,
 )
 
-/** Where scrobbles go: Last.fm, or a stand-in in the tests. */
+/** Lets tests stand in for Last.fm. */
 interface ScrobbleSender {
     suspend fun scrobble(artist: String, track: String, timestamp: Long, album: String?, duration: Int): Result<*>
+
     suspend fun nowPlaying(artist: String, track: String, album: String?, duration: Int?): Result<*>
 }
 
 object LastFmSender : ScrobbleSender {
-    /** Saved first, then sent with anything still waiting ([ScrobbleQueue]), so no scrobble is lost offline. */
-    override suspend fun scrobble(artist: String, track: String, timestamp: Long, album: String?, duration: Int): Result<*> {
+    /** Saved first, then sent with anything still waiting, so no scrobble is lost offline. */
+    override suspend fun scrobble(
+        artist: String,
+        track: String,
+        timestamp: Long,
+        album: String?,
+        duration: Int,
+    ): Result<*> {
         ScrobbleQueue.add(ScrobbleQueue.Pending(artist, track, album, duration, timestamp))
         ScrobbleQueue.flush()
         return Result.success(Unit)
@@ -63,10 +67,7 @@ class ScrobbleManager(
         songStarted = false
     }
 
-    fun onSongStart(
-        song: ScrobbleTrack?,
-        durationMs: Long? = null,
-    ) {
+    fun onSongStart(song: ScrobbleTrack?, durationMs: Long? = null) {
         if (song == null) return
         songStartedAt = clock() / 1000
         songStarted = true
@@ -89,10 +90,7 @@ class ScrobbleManager(
         songStarted = false
     }
 
-    private fun startScrobbleTimer(
-        song: ScrobbleTrack,
-        durationMs: Long? = null,
-    ) {
+    private fun startScrobbleTimer(song: ScrobbleTrack, durationMs: Long? = null) {
         scrobbleJob?.cancel()
         val resolvedDurationSeconds = durationMs?.toInt()?.div(1000)
             ?: song.durationSeconds()
@@ -140,7 +138,7 @@ class ScrobbleManager(
             }
     }
 
-    /** Nothing left to time: a resume or a settings change must not scrobble it again. */
+    /** A resume or a settings change must not scrobble the track again. */
     private fun markScrobbled() {
         scrobbleJob = null
         scrobbleRemainingMillis = 0L
@@ -191,11 +189,7 @@ class ScrobbleManager(
         }
     }
 
-    fun onPlayerStateChanged(
-        isPlaying: Boolean,
-        song: ScrobbleTrack?,
-        durationMs: Long? = null,
-    ) {
+    fun onPlayerStateChanged(isPlaying: Boolean, song: ScrobbleTrack?, durationMs: Long? = null) {
         if (song == null) return
         if (isPlaying) {
             if (!songStarted) {

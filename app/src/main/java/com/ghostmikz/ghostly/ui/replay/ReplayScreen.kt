@@ -1,10 +1,4 @@
-/*
- * Ported from BitChord's ReplayScreen (https://github.com/kushagrasinghx/BitChord, GPLv3).
- * Same page, cards, charts and wording. Ghostly has no online artist pages or radio, so an
- * artist or album row opens the local Artist or Album page, and a song row plays from the
- * chart. BitChord's "genres pending" note is left out: it waits on online lookups, and here
- * the genres come straight from the files' tags.
- */
+/* Ported from BitChord's ReplayScreen (https://github.com/kushagrasinghx/BitChord, GPLv3). */
 package com.ghostmikz.ghostly.ui.replay
 
 import androidx.compose.animation.animateColorAsState
@@ -60,47 +54,32 @@ import androidx.compose.ui.unit.sp
 import com.ghostmikz.ghostly.data.stats.ReplayPeriod
 import com.ghostmikz.ghostly.data.stats.ReplaySummary
 import com.ghostmikz.ghostly.data.stats.artRef
-import com.ghostmikz.ghostly.ui.MeshGradientBackground
-import com.ghostmikz.ghostly.ui.rememberArtworkColors
-import com.ghostmikz.ghostly.ui.rotated
 import com.ghostmikz.ghostly.ui.GhostlyColors
 import com.ghostmikz.ghostly.ui.LocalPalette
+import com.ghostmikz.ghostly.ui.MeshGradientBackground
 import com.ghostmikz.ghostly.ui.TopBarSpace
 import com.ghostmikz.ghostly.ui.icons.BitChordIcons
+import com.ghostmikz.ghostly.ui.rememberArtworkColors
+import com.ghostmikz.ghostly.ui.rotated
 
-/** The side margin BitChord's pages are laid out on. */
 internal val PAGE_GUTTER = 16.dp
 
 /**
- * The Replay page: four headline cards, four charts and a way to play or share
- * the lot.
- *
- * ## Two ways in to the same numbers
- *
- * The headline cards also live on the Library page, where each one opens this
- * page at its matching chart. They remain here as Replay's own visual summary;
- * the ranked lists below answer the follow-up questions those cards provoke.
- *
- * ## Why the page is washed in the top song's colours
- *
- * The mesh backdrop is the player's, and that is the point: this page is about
- * one particular year of listening, and running it in the colours of the record
- * that defined that year ties the two together without a line of copy saying so.
- * It also means two people's Replays do not look alike, which a fixed brand
- * gradient could never manage.
+ * The Replay page: four headline cards, four charts, and buttons to play or share it. The backdrop
+ * takes the top song's colours.
  */
 @Composable
 fun ReplayScreen(
     state: ReplayState,
-    /** The name embossed on the Replay cards. */
+    /** Embossed on the Replay cards. */
     holder: String,
     onPeriodChange: (ReplayPeriod) -> Unit,
     onOpenStory: (ReplayStoryPage) -> Unit,
-    /** Plays the song at this index of [ReplaySummary.songs]. */
+    /** Takes an index into [ReplaySummary.songs]. */
     onPlaySong: (Int) -> Unit,
-    /** Opens the artist's page, found by name. */
+    /** Takes the artist's name. */
     onOpenArtist: (String) -> Unit,
-    /** Opens the album's page by its MediaStore album id. */
+    /** Takes the MediaStore album id. */
     onOpenAlbum: (String?) -> Unit,
     onShare: () -> Unit,
     contentPadding: PaddingValues,
@@ -112,14 +91,8 @@ fun ReplayScreen(
     val leadArtwork = summary?.songs?.firstOrNull()?.song?.let(::artRef)
     val palette = rememberArtworkColors(leadArtwork)
 
-    // Library cards open this same page, but category cards should land on the
-    // corresponding chart rather than making the user find it again. Wait for
-    // a loaded summary because the loading/empty layouts do not contain these
-    // keyed sections yet.
-    //
-    // Once only per opening, though: back from an artist or album opened off
-    // this page composes it again, and landing a second time would throw away
-    // wherever it had been scrolled to.
+    // A category card on the Library lands on its chart, once the summary has loaded. Only once per
+    // opening, or coming back from an artist would lose the scroll position.
     var landed by rememberSaveable(landingPage, state.period) { mutableStateOf(false) }
     LaunchedEffect(landingPage, state.period, summary == null) {
         if (landed) return@LaunchedEffect
@@ -134,24 +107,26 @@ fun ReplayScreen(
 
     Box(modifier.fillMaxSize()) {
         MeshGradientBackground(palette = palette, trackKey = leadArtwork, animated = false)
-        // The mesh is built to sit behind a player, where the only thing over it
-        // is a handful of large controls. A page of ranked lists needs a good
-        // deal more separation than that, so most of it is put back under ink.
+        // A page of lists needs more separation than the player this mesh was made for.
         val dark = LocalPalette.current.isDark
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        if (dark) listOf(
-                            Color.Black.copy(alpha = 0.30f),
-                            Color.Black.copy(alpha = 0.72f),
-                            Color.Black.copy(alpha = 0.88f),
-                        ) else listOf(
-                            Color.White.copy(alpha = 0.25f),
-                            Color.White.copy(alpha = 0.65f),
-                            Color.White.copy(alpha = 0.82f),
-                        ),
+                        if (dark) {
+                            listOf(
+                                Color.Black.copy(alpha = 0.30f),
+                                Color.Black.copy(alpha = 0.72f),
+                                Color.Black.copy(alpha = 0.88f),
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.25f),
+                                Color.White.copy(alpha = 0.65f),
+                                Color.White.copy(alpha = 0.82f),
+                            )
+                        },
                     ),
                 ),
         )
@@ -171,7 +146,9 @@ fun ReplayScreen(
                         CircularProgressIndicator(color = textColor.copy(alpha = 0.6f))
                     }
                 }
+
                 summary == null || summary.isEmpty -> item("empty") { EmptyReplay(state.period, dark) }
+
                 else -> {
                     item("cards") {
                         ReplayCardRow(
@@ -235,13 +212,11 @@ fun ReplayScreen(
     }
 }
 
-// ── Heading ─────────────────────────────────────────────────────────────────
-
 @Composable
 private fun Heading(state: ReplayState, onPeriodChange: (ReplayPeriod) -> Unit, dark: Boolean) {
     val textColor = if (dark) Color.White else Color.Black
     Column(Modifier.padding(horizontal = PAGE_GUTTER + 4.dp)) {
-        // Clear of the pinned round buttons, as every Ghostly page is.
+        // Clears the pinned round buttons.
         TopBarSpace()
         Text(
             text = "Replay",
@@ -260,20 +235,11 @@ private fun Heading(state: ReplayState, onPeriodChange: (ReplayPeriod) -> Unit, 
     }
 }
 
-/**
- * The four stretches a Replay can cover.
- *
- * Weeks and months rather than a date range, because that is the granularity the
- * listening is actually kept at — see [com.ghostmikz.ghostly.data.stats.ListeningStats].
- * A "last 30 days" chip would have to be answered from monthly totals, which
- * would make it a lie for the first thirty days of every month.
- */
+/** Periods rather than a date range: listening is kept by month, so "last 30 days" couldn't be answered. */
 @Composable
 private fun PeriodPicker(selected: ReplayPeriod, onSelect: (ReplayPeriod) -> Unit, dark: Boolean) {
     val textColor = if (dark) Color.White else Color.Black
-    // Four equal shares of the full width, each held to one line. Sized to
-    // their labels instead, the chips ran past the edge on a narrow phone and
-    // the last was squeezed into whatever was left, one letter to a line.
+    // Equal shares of the width: sized to their labels, the chips ran past the edge on a narrow phone.
     Row(
         Modifier
             .fillMaxWidth()
@@ -308,14 +274,7 @@ private fun PeriodPicker(selected: ReplayPeriod, onSelect: (ReplayPeriod) -> Uni
     }
 }
 
-// ── The cards ───────────────────────────────────────────────────────────────
-
-/**
- * The wallet of cards, wherever it is drawn.
- *
- * It lives on the Library page as well as here, but it is defined alongside the
- * page it summarises, because the two have to keep saying the same thing.
- */
+/** The row of cards, shared with the Library page. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ReplayCardRow(
@@ -349,13 +308,11 @@ internal fun ReplayCardRow(
     }
 }
 
-/**
- * Lazy-list index of a chart title after the heading, card row and Replay action.
- * Each preceding chart contributes its title, visible rows and trailing gap.
- */
+/** Lazy-list index of a chart's title. Each preceding chart adds its title, rows and trailing gap. */
 private fun replayChartIndex(summary: ReplaySummary, page: ReplayStoryPage): Int {
     val songs = summary.songRows(CHART_LENGTH)
     val artists = summary.artistRows(CHART_LENGTH)
+
     fun span(rows: List<ReplayRow>): Int = if (rows.isEmpty()) 0 else rows.size + 2
 
     return when (page) {
@@ -366,12 +323,7 @@ private fun replayChartIndex(summary: ReplaySummary, page: ReplayStoryPage): Int
     }
 }
 
-/**
- * The two things this page can do, drawn the same way.
- *
- * They sit at either end of it and are the same kind of act — open the Replay,
- * send the Replay — so they have no business looking unalike.
- */
+/** The buttons at either end of the page. */
 @Composable
 private fun ReplayActionRow(icon: ImageVector, label: String, dark: Boolean, onClick: () -> Unit) {
     val textColor = if (dark) Color.White else Color.Black
@@ -407,8 +359,6 @@ private fun ReplayActionRow(icon: ImageVector, label: String, dark: Boolean, onC
     }
 }
 
-// ── Charts ──────────────────────────────────────────────────────────────────
-
 private fun LazyListScope.chart(
     key: String,
     title: String,
@@ -419,8 +369,7 @@ private fun LazyListScope.chart(
 ) {
     if (rows.isEmpty()) return
     item("$key-title") { SectionTitle(title, dark) }
-    // The rank is part of the key: two albums can share a title and artist
-    // (MediaStore splits an untagged album by folder) and a key may not repeat.
+    // The rank is part of the key: two albums can share a title and artist, and a key may not repeat.
     items(rows, key = { "$key-${it.rank}-${it.key}" }) { row ->
         ReplayChartRow(row, circular, dark) { onClick(row.rank - 1) }
     }
@@ -489,8 +438,6 @@ private fun ReplayChartRow(row: ReplayRow, circular: Boolean, dark: Boolean, onC
         }
     }
 }
-
-// ── Tail ────────────────────────────────────────────────────────────────────
 
 @Composable
 private fun Habits(summary: ReplaySummary, dark: Boolean) {
@@ -600,10 +547,4 @@ private fun EmptyReplay(period: ReplayPeriod, dark: Boolean) {
     }
 }
 
-/**
- * How far down each chart the page goes.
- *
- * Five. Ten made the page a scroll of forty rows whose second half nobody has an
- * opinion about — a top five is a result, and a top ten is a list.
- */
 private const val CHART_LENGTH = 5

@@ -1,3 +1,4 @@
+// Parts adapted from BitChord (https://github.com/kushagrasinghx/BitChord), GPLv3.
 package com.ghostmikz.ghostly.playback
 
 import android.annotation.SuppressLint
@@ -8,16 +9,24 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.audiofx.AudioEffect
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.DeviceInfo
 import androidx.media3.common.FlagSet
+import androidx.media3.common.Format
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -25,104 +34,113 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
+import com.ghostmikz.ghostly.BuildConfig
+import com.ghostmikz.ghostly.MainActivity
 import com.ghostmikz.ghostly.data.BitPerfectMode
+import com.ghostmikz.ghostly.data.History
+import com.ghostmikz.ghostly.data.MusicRepository
 import com.ghostmikz.ghostly.data.OutputPcmMode
+import com.ghostmikz.ghostly.data.Playlists
+import com.ghostmikz.ghostly.data.Prefs
+import com.ghostmikz.ghostly.data.SongKeys
+import com.ghostmikz.ghostly.data.stats.ListeningRecorder
+import com.ghostmikz.ghostly.data.stats.ListeningStats
+import com.ghostmikz.ghostly.data.stats.toListeningSong
+import com.ghostmikz.ghostly.lastfm.LastFM
+import com.ghostmikz.ghostly.lastfm.ScrobbleManager
+import com.ghostmikz.ghostly.lastfm.ScrobbleQueue
+import com.ghostmikz.ghostly.lastfm.ScrobbleTrack
 import com.ghostmikz.ghostly.playback.bitperfect.BitPerfectAudioSink
 import com.ghostmikz.ghostly.playback.bitperfect.BitPerfectOutput
 import com.ghostmikz.ghostly.playback.bitperfect.BitPerfectRoutingSink
 import com.ghostmikz.ghostly.playback.bitperfect.DacVolume
 import com.ghostmikz.ghostly.playback.bitperfect.usb.UsbDirectDevices
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.drop
-import kotlin.math.roundToInt
-import androidx.media3.session.MediaSession
-import androidx.media3.session.LibraryResult
-import androidx.media3.session.MediaLibraryService
-import androidx.media3.session.MediaLibraryService.LibraryParams
-import androidx.media3.session.MediaLibraryService.MediaLibrarySession
-import com.google.common.collect.ImmutableList
-import kotlinx.coroutines.guava.future
-import androidx.media3.session.SessionCommand
-import androidx.media3.session.SessionError
-import androidx.media3.session.SessionResult
-import android.os.Bundle
-import com.ghostmikz.ghostly.data.Playlists
-import com.ghostmikz.ghostly.data.stats.ListeningRecorder
-import com.ghostmikz.ghostly.data.stats.ListeningStats
-import com.ghostmikz.ghostly.data.stats.toListeningSong
+import com.ghostmikz.ghostly.ui.ArtCache
+import com.ghostmikz.ghostly.ui.toMediaItem
 import com.ghostmikz.ghostly.widget.MediaWidget
 import com.ghostmikz.ghostly.widget.MediaWidgetSnapshot
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
-import com.ghostmikz.ghostly.BuildConfig
-import com.ghostmikz.ghostly.MainActivity
-import com.ghostmikz.ghostly.lastfm.LastFM
-import com.ghostmikz.ghostly.data.History
-import com.ghostmikz.ghostly.data.Prefs
-import com.ghostmikz.ghostly.ui.toMediaItem
-import com.ghostmikz.ghostly.lastfm.ScrobbleManager
-import com.ghostmikz.ghostly.lastfm.ScrobbleTrack
+import java.util.WeakHashMap
+import java.util.concurrent.CopyOnWriteArraySet
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** Session command sent by the 4x1 widget's star (BitChord's ACTION_TOGGLE_FAVORITE). */
+/** Sent by the 4x1 widget's star. */
 const val ACTION_TOGGLE_FAVORITE = "com.ghostmikz.ghostly.action.TOGGLE_FAVORITE"
 
-/** Session command sent by the 4x1 widget's Shuffle (BitChord's ACTION_TOGGLE_SHUFFLE). */
+/** Sent by the 4x1 widget's Shuffle. */
 const val ACTION_TOGGLE_SHUFFLE = "com.ghostmikz.ghostly.action.TOGGLE_SHUFFLE"
 
-/** Plays music in the background, owns the notification / lock-screen controls and Last.fm scrobbling. */
 @SuppressLint("UnsafeOptInUsageError")
 class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
-    /** What Android Auto browses (BitChord's MediaLibraryCallback tree). */
+
     private val autoLibrary by lazy { AutoLibrary(this) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    /** Only exists while Last.fm scrobbling is fully set up and on (BitChord). */
+
+    /** Null unless Last.fm scrobbling is set up and on. */
     private var scrobbler: ScrobbleManager? = null
     private var recorded = false
 
     /** The player the session is on; changes at every crossfade handoff. */
     private lateinit var player: ExoPlayer
+
     /** The standby the next track fades in on. */
     private lateinit var spare: ExoPlayer
     private var crossfade: CrossfadeController? = null
     private val softFade = SoftFade(scope) { crossfade?.isTransitioning() == true }
-    private lateinit var playbackListener: Player.Listener // has the current track been added to History yet
+    private lateinit var playbackListener: Player.Listener
 
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
-    /**
-     * Whether the players' sinks were built for a float AudioTrack (BitChord).
-     * Media3 fixes it when a player is built, so a change rebuilds both.
-     */
+
+    /** Media3 fixes the sink's encoding when a player is built, so a change rebuilds both. */
     private var configuredFloatOutput = false
     private var outputReconfigureJob: Job? = null
-    /** Each player's last opened AudioTrack, for the Output precision row. */
-    private val trackConfigs = java.util.WeakHashMap<ExoPlayer, AudioSink.AudioTrackConfig>()
-    /** Per player, the song its decoder is on, for the Audio Pipeline sheet. */
-    private val decoding = java.util.WeakHashMap<ExoPlayer, String>()
-    /** Per player, its decoder; one kept for the next song announces nothing. */
-    private val decoders = java.util.WeakHashMap<ExoPlayer, String>()
+
+    /** For the Output precision row. */
+    private val trackConfigs = WeakHashMap<ExoPlayer, AudioSink.AudioTrackConfig>()
+
+    /** The song each player's decoder is on, for the Audio Pipeline sheet. */
+    private val decoding = WeakHashMap<ExoPlayer, String>()
+
+    /** A decoder kept for the next song announces nothing. */
+    private val decoders = WeakHashMap<ExoPlayer, String>()
     private val outputDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
             resumeOnHeadphones(addedDevices)
             onOutputsChanged()
         }
+
         override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
             removedDevices.forEach { knownOutputs.remove(it.id) }
             onOutputsChanged()
         }
 
         private fun onOutputsChanged() {
-            // Ghostly's own USB driver takes the DAC from Android while it plays, so
-            // Android sees the DAC go and come back. That is not the listener
-            // changing outputs: re-deciding float on it would rebuild the player
-            // that just opened the DAC, over and over.
+            // Ghostly's USB driver takes the DAC from Android while it plays, so Android sees it go and come
+            // back. Re-deciding float on that would rebuild the player that just opened the DAC, over and over.
             if (BitPerfectOutput.holdsDirectUsb(this@PlaybackService)) return
             requestOutputReconfiguration()
         }
@@ -132,11 +150,8 @@ class PlaybackService : MediaLibraryService() {
     private var resumeJob: Job? = null
 
     /**
-     * Mochy's "Resume on Bluetooth connection", for wired headphones too (not USB:
-     * Ghostly's own DAC driver hands a paused DAC back to Android, which looks
-     * like it being plugged in). A newly connected pair of headphones plays
-     * what is paused. Only music outputs count; the call line (SCO), which some
-     * earbuds open by themselves, does not.
+     * Not for USB: a paused DAC handed back to Android looks like it being plugged in. Not for the call
+     * line (SCO) either, which some earbuds open by themselves.
      */
     private fun resumeOnHeadphones(added: Array<AudioDeviceInfo>) {
         val fresh = added.filter { it.isSink && knownOutputs.add(it.id) }
@@ -145,10 +160,12 @@ class PlaybackService : MediaLibraryService() {
         resumeJob = scope.launch {
             // Give Android a moment to move the sound over, so it never starts on the speaker.
             delay(800)
-            val p = session?.player ?: return@launch
-            if (!p.isPlaying && p.mediaItemCount > 0 && p.playbackState != Player.STATE_ENDED) {
-                if (p.playbackState == Player.STATE_IDLE) p.prepare()
-                p.play()
+            val sessionPlayer = session?.player ?: return@launch
+            if (!sessionPlayer.isPlaying && sessionPlayer.mediaItemCount > 0 &&
+                sessionPlayer.playbackState != Player.STATE_ENDED
+            ) {
+                if (sessionPlayer.playbackState == Player.STATE_IDLE) sessionPlayer.prepare()
+                sessionPlayer.play()
             }
         }
     }
@@ -157,16 +174,14 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         Prefs.init(this)
         History.init(this)
-        com.ghostmikz.ghostly.data.Playlists.init(this)
-        com.ghostmikz.ghostly.data.SongKeys.init(this)
+        Playlists.init(this)
+        SongKeys.init(this)
         ListeningStats.init(this)
-        com.ghostmikz.ghostly.lastfm.ScrobbleQueue.init(this)
-        com.ghostmikz.ghostly.ui.ArtCache.sizeFor(this)
+        ScrobbleQueue.init(this)
+        ArtCache.sizeFor(this)
 
-        // Two identical players, as BitChord: the session's, and a standby the next
-        // track fades in on (see CrossfadeController). They share one audio session,
-        // so the system equalizer doesn't jump at a handoff, and only the session's
-        // player takes audio focus and pauses on unplugged headphones.
+        // The session's player, and a standby the next track fades in on (see CrossfadeController). They
+        // share one audio session, so the system equalizer doesn't jump at a handoff.
         configuredFloatOutput = shouldEnableFloatOutput()
         player = buildPlayer(owns = true)
         spare = buildPlayer(owns = false)
@@ -174,17 +189,18 @@ class PlaybackService : MediaLibraryService() {
 
         playbackListener = object : Player.Listener {
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
-                // "After this song" (BitChord): the queue moving on by itself is the moment the
-                // song finished. REPEAT counts too, or the timer never fires with repeat-one on.
-                val ended = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
-                // The local record needs the transition even when the id doesn't change:
-                // repeat-one plays the same song again, and that is a second play (BitChord).
+                // The queue moving on by itself is the moment the song finished. REPEAT counts too, or the timer
+                // never fires with repeat-one on.
+                val ended =
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+                // Needed even when the id doesn't change: repeat-one plays the same song again, and that is a
+                // second play.
                 ListeningRecorder.onStopped()
                 if (ended && SleepTimer.afterTrack.value) {
                     player.pause()
                     SleepTimer.cancel()
                 }
-                // Scrobbling: stop old song, start new song (BitChord).
                 scrobbler?.onSongStop()
                 if (player.isPlaying) {
                     scrobbler?.onSongStart(item?.toScrobbleTrack(), player.duration.takeIf { it > 0 })
@@ -197,9 +213,7 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlaybackStateChanged(state: Int) {
-                // "After this song" on the last song: the queue just ends, with no
-                // transition to catch, so the timer is done here instead of lingering
-                // to pause some later song.
+                // The queue just ends on the last song, with no transition to catch.
                 if (state == Player.STATE_ENDED && SleepTimer.afterTrack.value) SleepTimer.cancel()
             }
 
@@ -207,17 +221,18 @@ class PlaybackService : MediaLibraryService() {
                 // The crossfade holds the outgoing track at its end; that is not a pause.
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
                     crossfade?.isTransitioning() == true
-                ) return
+                ) {
+                    return
+                }
                 publishWidgetState(playing = playWhenReady)
                 if (!playWhenReady) QueueStore.save(this@PlaybackService, player)
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = publishWidgetState()
 
-            // Repeat turned off on the last song: the queue would now end, so "Keep playing" steps in.
             override fun onRepeatModeChanged(repeatMode: Int) = keepPlaying()
 
-            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                 if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
                     publishWidgetState()
                     QueueStore.save(this@PlaybackService, player)
@@ -226,49 +241,57 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (!isPlaying) ListeningRecorder.onPaused()
-                scrobbler?.onPlayerStateChanged(isPlaying, player.currentMediaItem?.toScrobbleTrack(), player.duration.takeIf { it > 0 })
+                scrobbler?.onPlayerStateChanged(
+                    isPlaying,
+                    player.currentMediaItem?.toScrobbleTrack(),
+                    player.duration.takeIf { it > 0 },
+                )
                 if (isPlaying) record(player.currentMediaItem)
             }
 
             private fun record(item: MediaItem?) {
                 if (recorded) return
-                item?.mediaId?.toLongOrNull()?.let { History.touch(it); recorded = true }
+                item?.mediaId?.toLongOrNull()?.let {
+                    History.touch(it)
+                    recorded = true
+                }
             }
         }
         player.addListener(playbackListener)
-        // "Keep playing" switched on while the last song plays.
         scope.launch { Prefs.keepPlaying.state.collect { if (it) keepPlaying() } }
 
-        // Sleep timer (BitChord): pause once the deadline passes. collectLatest restarts the
-        // wait when the timer is set again instead of both firing.
         scope.launch {
             SleepTimer.deadline.collectLatest { deadline ->
                 if (deadline == null) return@collectLatest
-                val remaining = deadline - android.os.SystemClock.elapsedRealtime()
-                if (remaining > 0) kotlinx.coroutines.delay(remaining)
+                val remaining = deadline - SystemClock.elapsedRealtime()
+                if (remaining > 0) delay(remaining)
                 player.pause()
                 SleepTimer.cancel()
             }
         }
 
-        // Replay's listening record (BitChord's reportProgress): ticks only while audio
-        // is coming out; the recorder counts wall-clock time between ticks.
+        // The recorder counts wall-clock time between ticks, so only tick while audio is coming out.
         scope.launch {
             while (true) {
-                kotlinx.coroutines.delay(ListeningRecorder.SAMPLE_MS)
+                delay(ListeningRecorder.SAMPLE_MS)
                 if (player.isPlaying) {
                     player.currentMediaItem?.toListeningSong()?.let { ListeningRecorder.onSample(it, player.duration) }
                 }
             }
         }
 
-        // Last.fm, set up and torn down as the settings change (BitChord's ScrobblingSnapshot).
+        // Last.fm is set up and torn down as the settings change.
         scope.launch {
-            kotlinx.coroutines.flow.combine(
-                listOf<kotlinx.coroutines.flow.Flow<Any>>(
-                    Prefs.lastfmEnabled.state, Prefs.scrobbleOn.state, Prefs.nowPlayingOn.state,
-                    Prefs.lastfmPrimaryArtistOnly.state, Prefs.lastfmUser, Prefs.scrobbleMinDuration.state,
-                    Prefs.scrobbleDelayPercent.state, Prefs.scrobbleDelaySeconds.state,
+            combine(
+                listOf<Flow<Any>>(
+                    Prefs.lastfmEnabled.state,
+                    Prefs.scrobbleOn.state,
+                    Prefs.nowPlayingOn.state,
+                    Prefs.lastfmPrimaryArtistOnly.state,
+                    Prefs.lastfmUser,
+                    Prefs.scrobbleMinDuration.state,
+                    Prefs.scrobbleDelayPercent.state,
+                    Prefs.scrobbleDelaySeconds.state,
                 ),
             ) { it.toList() }.collectLatest {
                 val sessionKey = LastFM.sessionKey
@@ -292,25 +315,40 @@ class PlaybackService : MediaLibraryService() {
                 manager.scrobbleDelaySeconds = Prefs.scrobbleDelaySeconds.value
                 manager.useNowPlaying = Prefs.nowPlayingOn.value
                 manager.usePrimaryArtistOnly = Prefs.lastfmPrimaryArtistOnly.value
-                // Only a scrobbler that was just made is told what is playing; an existing
-                // one is already timing this song, and restarting it would delay or repeat
-                // the scrobble.
+                // An existing scrobbler is already timing this song, and restarting it would delay or repeat the
+                // scrobble.
                 if (fresh && player.isPlaying) {
-                    manager.onPlayerStateChanged(true, player.currentMediaItem?.toScrobbleTrack(), player.duration.takeIf { it > 0 })
+                    manager.onPlayerStateChanged(
+                        true,
+                        player.currentMediaItem?.toScrobbleTrack(),
+                        player.duration.takeIf { it > 0 },
+                    )
                 }
                 // Scrobbles saved while offline or signed out go now.
                 if (fresh) flushScrobbles()
             }
         }
 
-        runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(networkCallback) }
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(networkCallback)
+        }
 
-        // Follow the "Skip silence" setting live.
-        scope.launch { Prefs.skipSilence.collect { player.skipSilenceEnabled = it; spare.skipSilenceEnabled = it } }
-        scope.launch { Prefs.playbackSpeed.state.collect { val s = it / 100f; player.setPlaybackSpeed(s); spare.setPlaybackSpeed(s) } }
+        scope.launch {
+            Prefs.skipSilence.collect {
+                player.skipSilenceEnabled = it
+                spare.skipSilenceEnabled = it
+            }
+        }
+        scope.launch {
+            Prefs.playbackSpeed.state.collect {
+                val speed = it / 100f
+                player.setPlaybackSpeed(speed)
+                spare.setPlaybackSpeed(speed)
+            }
+        }
         observeOutputSettings()
 
-        // Let the phone's equalizer (if it has one) attach to our audio.
+        // Lets the phone's equalizer attach to our audio.
         audioSessionId = player.audioSessionId
         sendBroadcast(
             Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION)
@@ -320,7 +358,8 @@ class PlaybackService : MediaLibraryService() {
         )
 
         val openApp = PendingIntent.getActivity(
-            this, 0,
+            this,
+            0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -331,55 +370,65 @@ class PlaybackService : MediaLibraryService() {
 
         applyOutputRoute()
 
-        // A widget tap after the process died binds a fresh service: give it the last queue.
+        // A widget tap after the process died binds a fresh service, which needs the last queue.
         scope.launch {
             QueueStore.restore(this@PlaybackService, player)
             publishWidgetState()
         }
-        // Shuffle is a queue edit (BitChord's QueueShuffle), so the widget follows its state.
-        scope.launch { QueueShuffle.enabled.collect { publishWidgetState(); QueueStore.save(this@PlaybackService, player) } }
-        // A like from the app or the player moves the widget's star too.
+        scope.launch {
+            QueueShuffle.enabled.collect {
+                publishWidgetState()
+                QueueStore.save(this@PlaybackService, player)
+            }
+        }
         scope.launch { History.favorites.collect { publishWidgetState() } }
     }
 
     private var keepPlayingJob: Job? = null
 
     /**
-     * "Keep playing": once the last song in the queue is on (repeat off), the next
-     * album goes on the end, so it follows the way any next song would (gapless,
-     * crossfade). Added as AUTOPLAY, the tail shuffle and "Play next" leave behind.
+     * Once the queue's last song is on, the next album goes on the end, so it follows gapless or
+     * crossfaded like any other. Added as AUTOPLAY, which shuffle and "Play next" leave at the tail.
      */
     private fun keepPlaying() {
         if (!Prefs.keepPlaying.value) return
-        val p = player
-        if (p.repeatMode != Player.REPEAT_MODE_OFF || p.mediaItemCount == 0 || p.currentMediaItemIndex < p.mediaItemCount - 1) return
-        val id = p.currentMediaItem?.mediaId ?: return
+        val activePlayer = player
+        if (activePlayer.repeatMode != Player.REPEAT_MODE_OFF || activePlayer.mediaItemCount == 0 ||
+            activePlayer.currentMediaItemIndex < activePlayer.mediaItemCount - 1
+        ) {
+            return
+        }
+        val id = activePlayer.currentMediaItem?.mediaId ?: return
         val songId = id.toLongOrNull() ?: return
         // A newer call wins; the older one would find the queue moved on anyway.
         keepPlayingJob?.cancel()
         keepPlayingJob = scope.launch {
             val library = runCatching {
-                kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    com.ghostmikz.ghostly.data.MusicRepository.load(this@PlaybackService, Prefs.filterNonMusic.value)
+                withContext(Dispatchers.IO) {
+                    MusicRepository.load(this@PlaybackService, Prefs.filterNonMusic.value)
                 }
             }.getOrNull() ?: return@launch
             val next = KeepPlaying.nextAlbum(songId, library)
             val now = player
             // The listener may have moved on, or added songs, while the library was read.
-            if (next.isEmpty() || !Prefs.keepPlaying.value || now.repeatMode != Player.REPEAT_MODE_OFF || now.currentMediaItem?.mediaId != id || now.currentMediaItemIndex < now.mediaItemCount - 1) return@launch
+            if (next.isEmpty() || !Prefs.keepPlaying.value || now.repeatMode != Player.REPEAT_MODE_OFF ||
+                now.currentMediaItem?.mediaId != id ||
+                now.currentMediaItemIndex < now.mediaItemCount - 1
+            ) {
+                return@launch
+            }
             now.addMediaItems(next.map { it.toMediaItem().asQueueEntry(QueueTier.AUTOPLAY) })
         }
     }
 
-    /** Sends the scrobbles waiting in [com.ghostmikz.ghostly.lastfm.ScrobbleQueue], when scrobbling is on. */
+    /** Sends the scrobbles waiting in [com.ghostmikz.ghostly.lastfm.ScrobbleQueue]. */
     private fun flushScrobbles() {
-        if (scrobbler == null || com.ghostmikz.ghostly.lastfm.ScrobbleQueue.waiting.value.isEmpty()) return
-        scope.launch { com.ghostmikz.ghostly.lastfm.ScrobbleQueue.flush() }
+        if (scrobbler == null || ScrobbleQueue.waiting.value.isEmpty()) return
+        scope.launch { ScrobbleQueue.flush() }
     }
 
-    /** The internet coming back sends what waited for it. */
-    private val networkCallback = object : android.net.ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: android.net.Network) {
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
             scope.launch { flushScrobbles() }
         }
     }
@@ -387,7 +436,7 @@ class PlaybackService : MediaLibraryService() {
     private fun buildPlayer(owns: Boolean): ExoPlayer {
         var self: ExoPlayer? = null
         // The sink is configured on the playback thread; the facts are kept on the main one.
-        val onDecoded: (androidx.media3.common.Format) -> Unit = { format ->
+        val onDecoded: (Format) -> Unit = { format ->
             scope.launch {
                 val id = self?.let { decoding[it] } ?: return@launch
                 val pcm = format.sampleMimeType == MimeTypes.AUDIO_RAW
@@ -400,27 +449,32 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         return ExoPlayer.Builder(this, renderers(onDecoded))
-            .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ owns)
-            .setHandleAudioBecomingNoisy(owns) // pause when headphones are unplugged
+            .setAudioAttributes(AUDIO_ATTRIBUTES, owns)
+            .setHandleAudioBecomingNoisy(owns)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
             .also { built ->
                 self = built
                 built.addAnalyticsListener(object : AnalyticsListener {
-                    override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
+                    override fun onAudioTrackInitialized(
+                        eventTime: AnalyticsListener.EventTime,
+                        audioTrackConfig: AudioSink.AudioTrackConfig,
+                    ) {
                         trackConfigs[built] = audioTrackConfig
                         if (built === player) publishOutputStatus()
                     }
 
                     override fun onAudioInputFormatChanged(
                         eventTime: AnalyticsListener.EventTime,
-                        format: androidx.media3.common.Format,
-                        decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+                        format: Format,
+                        decoderReuseEvaluation: DecoderReuseEvaluation?,
                     ) {
                         val id = mediaIdOf(eventTime) ?: return
                         decoding[built] = id
                         val decoder = decoders[built]
-                        with(PipelineStatus) { update(id) { it.withInput(format).copy(decoderName = it.decoderName ?: decoder) } }
+                        with(PipelineStatus) {
+                            update(id) { it.withInput(format).copy(decoderName = it.decoderName ?: decoder) }
+                        }
                     }
 
                     override fun onAudioDecoderInitialized(
@@ -438,12 +492,12 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * The song an event is about. It names its own item: with gapless playback
-     * the next track is opened while this one still plays.
+     * With gapless playback the next track is opened while this one still plays, so an event names its
+     * own item.
      */
     private fun mediaIdOf(eventTime: AnalyticsListener.EventTime): String? =
         eventTime.timeline.takeUnless { it.isEmpty || eventTime.windowIndex >= it.windowCount }
-            ?.getWindow(eventTime.windowIndex, androidx.media3.common.Timeline.Window())?.mediaItem?.mediaId
+            ?.getWindow(eventTime.windowIndex, Timeline.Window())?.mediaItem?.mediaId
 
     private fun newCrossfade(): CrossfadeController {
         val fader = CrossfadeController(scope, { player }, { spare }, ::adoptPlayer).also { it.start() }
@@ -454,22 +508,23 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * BitChord's renderers: float output only where [shouldEnableFloatOutput]
-     * allows it, a silence skipper that leaves pauses under a second alone, and
-     * in front of it all the bit-perfect sink, which takes the tracks the
-     * selected exclusive output can carry unchanged.
+     * Float output only where [shouldEnableFloatOutput] allows it, and in front of it the bit-perfect
+     * sink, which takes the tracks the exclusive output can carry unchanged.
      */
-    private fun renderers(onDecoded: (androidx.media3.common.Format) -> Unit) = object : DefaultRenderersFactory(this) {
+    private fun renderers(onDecoded: (Format) -> Unit) = object : DefaultRenderersFactory(this) {
         init {
-            // Float is what *preserves* a hi-res source rather than what
-            // embellishes it: it is the only AudioTrack encoding Media3 will open
-            // that carries a 24-bit sample intact.
+            // Float is the only encoding Media3 will open that carries a 24-bit sample intact.
             setEnableAudioFloatOutput(configuredFloatOutput)
-            // c2.sec.flac.decoder produces one extra 232.2ms timestamp advance per
-            // decoded buffer when Media3 requests float PCM, so FLAC goes through
-            // the platform software codec on affected Samsung devices.
+            // Samsung's FLAC decoder breaks timestamps with float; see
+            // [AudioOutputPolicy.isUnsafeFloatFlacDecoder].
             setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
-                val selector = if (mimeType == MimeTypes.AUDIO_FLAC) MediaCodecSelector.PREFER_SOFTWARE else MediaCodecSelector.DEFAULT
+                val selector = if (mimeType ==
+                    MimeTypes.AUDIO_FLAC
+                ) {
+                    MediaCodecSelector.PREFER_SOFTWARE
+                } else {
+                    MediaCodecSelector.DEFAULT
+                }
                 val candidates = selector.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
                 if (mimeType == MimeTypes.AUDIO_FLAC) {
                     candidates.filterNot { AudioOutputPolicy.isUnsafeFloatFlacDecoder(it.name) }
@@ -479,12 +534,15 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
-        override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
+        override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioTrackPlaybackParams: Boolean,
+        ): AudioSink {
             val normal = DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(enableFloatOutput)
-                // Media3's float branch drops Sonic, so speed is done by the
-                // AudioTrack itself there. Silence skipping is in that same dropped
-                // chain and has no such escape hatch: on float it does nothing.
+                // Media3's float branch drops Sonic, so the AudioTrack changes the speed itself. Silence skipping
+                // is dropped too, and has no such way around it.
                 .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams || enableFloatOutput)
                 .setAudioProcessorChain(
                     DefaultAudioSink.DefaultAudioProcessorChain(
@@ -500,12 +558,14 @@ class PlaybackService : MediaLibraryService() {
                     ),
                 )
                 .build()
-            // The visualizer's tap sits outside the routing, so it sees the music on every output path.
-            return SpectrumTapSink(BitPerfectRoutingSink(normal, BitPerfectAudioSink(BitPerfectOutput.forContext(context))), onDecoded)
+            return SpectrumTapSink(
+                BitPerfectRoutingSink(normal, BitPerfectAudioSink(BitPerfectOutput.forContext(context))),
+                onDecoded,
+            )
         }
     }
 
-    /** The output the music goes to: a USB DAC when preferred and attached, else Android's choice. */
+    /** A USB DAC when preferred and attached, else Android's choice. */
     private fun activeOutputDevice(): AudioDeviceInfo? {
         val manager = audioManager ?: return null
         return AudioRoute.usbOutput(manager).takeIf { Prefs.preferUsbDac.value } ?: AudioRoute.systemDefault(manager)
@@ -517,11 +577,7 @@ class PlaybackService : MediaLibraryService() {
         return AudioOutputPolicy.shouldUseFloatOutput(Prefs.outputPcmMode.value, kind, AudioRoute.takesFloat(device))
     }
 
-    /**
-     * The USB-DAC preference through Android's public routing API (BitChord). This
-     * does not bypass the system USB driver: Android still opens only formats the
-     * DAC advertises.
-     */
+    /** Uses Android's public routing API, so Android still opens only the formats the DAC advertises. */
     private fun applyOutputRoute() {
         val manager = audioManager ?: return
         val preferred = AudioRoute.usbOutput(manager).takeIf { Prefs.preferUsbDac.value }
@@ -537,12 +593,12 @@ class PlaybackService : MediaLibraryService() {
         OutputStatus.update {
             OutputStatus.Snapshot(
                 deviceName = AudioRoute.label(device),
-                isUsb = device?.let { d -> AudioRoute.kindOf(d.type) } == AudioRoute.Kind.USB,
+                isUsb = device?.let { output -> AudioRoute.kindOf(output.type) } == AudioRoute.Kind.USB,
                 sampleRateHz = config?.sampleRate,
                 encoding = config?.encoding,
                 requested = requested,
                 floatFallback = requested == OutputPcmMode.FLOAT_32 && !configuredFloatOutput,
-                route = device?.let { d -> AudioRoute.kindOf(d.type) } ?: AudioRoute.Kind.PHONE,
+                route = device?.let { output -> AudioRoute.kindOf(output.type) } ?: AudioRoute.Kind.PHONE,
             )
         }
     }
@@ -550,8 +606,7 @@ class PlaybackService : MediaLibraryService() {
     private fun requestOutputReconfiguration(rebuild: Boolean = false) {
         outputReconfigureJob?.cancel()
         outputReconfigureJob = scope.launch {
-            // Replacing two renderers during a blend would cut one half of it.
-            // Wait for the short transition to settle, then swap the engine.
+            // Replacing the players during a blend would cut one half of it.
             while (crossfade?.isTransitioning() == true) delay(50)
             val requestedFloat = shouldEnableFloatOutput()
             if (requestedFloat == configuredFloatOutput && !rebuild) {
@@ -563,9 +618,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * Rebuilds Media3's fixed AudioSink setup without restarting the service
-     * (BitChord). Queue, item, position and play state move to the new player; the
-     * old AudioTrack is released only after the session points at the new one.
+     * Rebuilds the players without restarting the service. The old AudioTrack is released only after
+     * the session points at the new player.
      */
     private fun rebuildPlayersForOutput(enableFloat: Boolean) {
         softFade.release()
@@ -604,7 +658,7 @@ class PlaybackService : MediaLibraryService() {
 
         oldActive.release()
         oldSpare.release()
-        // The phone's equalizer follows the new audio session.
+        // Moves the phone's equalizer to the new audio session.
         sendBroadcast(
             Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION)
                 .putExtra(AudioEffect.EXTRA_AUDIO_SESSION, oldSessionId)
@@ -619,20 +673,18 @@ class PlaybackService : MediaLibraryService() {
         )
     }
 
-    /** BitChord's observeSettings, for the output rows. */
     private fun observeOutputSettings() {
-        // Registering reports every output already there as "added": only later ones are new.
-        knownOutputs = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.map { it.id }?.toMutableSet() ?: mutableSetOf()
+        // Registering reports every existing output as "added"; only later ones are new.
+        knownOutputs =
+            audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.map { it.id }?.toMutableSet() ?: mutableSetOf()
         audioManager?.registerAudioDeviceCallback(outputDeviceCallback, null)
         scope.launch { Prefs.preferUsbDac.state.drop(1).collect { requestOutputReconfiguration() } }
         scope.launch { Prefs.outputPcmMode.state.drop(1).collect { requestOutputReconfiguration() } }
-        // Direct USB needs Android's permission to the DAC, asked for when the
-        // mode is chosen and again whenever a DAC is attached; an answer, an
-        // attach or a detach all send the playing track back to be re-routed.
+        // Direct USB needs Android's permission to the DAC. An answer, an attach or a detach all send the
+        // playing track back to be re-routed.
         UsbDirectDevices.init(this)
         BitPerfectOutput.watch(this)
-        // Unplugging the DAC direct USB plays to pauses, as unplugged headphones
-        // do; Android can't say "becoming noisy" for a DAC it wasn't driving.
+        // Android can't say "becoming noisy" for a DAC it wasn't driving, so unplugging one pauses here.
         BitPerfectOutput.onDirectDacLost = { scope.launch { player.pause() } }
         scope.launch {
             var available = false
@@ -652,8 +704,8 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         scope.launch {
-            // The sinks decide per format, so the playing track only moves on or
-            // off the exclusive output when its sink is configured again.
+            // The sinks decide per format, so the playing track only moves on or off the exclusive output when
+            // its sink is configured again.
             Prefs.bitPerfectMode.state.collect { mode ->
                 BitPerfectOutput.refreshReady(this@PlaybackService)
                 if (mode == BitPerfectMode.USB_DIRECT) UsbDirectDevices.requestPermission(this@PlaybackService)
@@ -662,7 +714,11 @@ class PlaybackService : MediaLibraryService() {
         scope.launch { Prefs.bitPerfectMode.state.drop(1).collect { requestOutputReconfiguration(rebuild = true) } }
         scope.launch {
             Prefs.usbAllowFixedVolume.state.drop(1).collect {
-                if (Prefs.bitPerfectMode.value == BitPerfectMode.USB_DIRECT) requestOutputReconfiguration(rebuild = true)
+                if (Prefs.bitPerfectMode.value ==
+                    BitPerfectMode.USB_DIRECT
+                ) {
+                    requestOutputReconfiguration(rebuild = true)
+                }
             }
         }
         scope.launch {
@@ -673,15 +729,14 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun setSessionOwner(target: ExoPlayer, owns: Boolean) {
-        target.setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ owns)
+        target.setAudioAttributes(AUDIO_ATTRIBUTES, owns)
         target.setHandleAudioBecomingNoisy(owns)
     }
 
     /**
-     * BitChord's adoptPlayer: halfway through a crossfade the session moves to the
-     * player the new track is playing on. That player started the track as its own
-     * first item, so no transition reaches the listener; it is told by hand, or
-     * history, scrobbling, Replay and the sleep timer would all miss the track.
+     * Halfway through a crossfade the session moves to the player the new track is on. That player
+     * started the track as its own first item, so no transition is reported; the listener is told by
+     * hand, or history, scrobbling, Replay and the sleep timer would all miss it.
      */
     private fun adoptPlayer(outgoing: ExoPlayer, incoming: ExoPlayer) {
         setSessionOwner(outgoing, owns = false)
@@ -697,16 +752,15 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * What controllers (the app, the notification, the widget) talk to: the
-     * session's player, with every user skip or jump first ending any crossfade in
-     * progress — a manual skip never crossfades (BitChord's SessionPlayer).
+     * What controllers talk to: the session's player, with every user skip first ending any crossfade
+     * in progress.
      */
     private class SessionPlayer(
         player: Player,
         private val crossfade: CrossfadeController,
         private val fade: SoftFade,
     ) : ForwardingPlayer(player) {
-        private val listeners = java.util.concurrent.CopyOnWriteArraySet<Player.Listener>()
+        private val listeners = CopyOnWriteArraySet<Player.Listener>()
 
         override fun addListener(listener: Player.Listener) {
             listeners += listener
@@ -718,21 +772,22 @@ class PlaybackService : MediaLibraryService() {
             super.removeListener(listener)
         }
 
-        // A DAC on direct USB output, whose volume is its own hardware attenuator:
-        // remote, as far as Android's volume keys are concerned, since the music
-        // stream no longer reaches it (BitChord).
+        // A DAC on direct USB is a remote device as far as Android's volume keys are concerned, since the
+        // music stream no longer reaches it.
         private val dac: Boolean get() = DacVolume.level.value != null
 
         private fun dacVolume(): Int = ((DacVolume.level.value ?: 0f) * 100).roundToInt()
 
-        override fun getAvailableCommands(): Player.Commands =
-            if (dac) super.getAvailableCommands().buildUpon().addAll(*DEVICE_VOLUME_COMMANDS).build()
-            else super.getAvailableCommands()
+        override fun getAvailableCommands(): Player.Commands = if (dac) {
+            super.getAvailableCommands().buildUpon().addAll(*DEVICE_VOLUME_COMMANDS).build()
+        } else {
+            super.getAvailableCommands()
+        }
 
         override fun isCommandAvailable(command: Int): Boolean =
             (dac && command in DEVICE_VOLUME_COMMANDS) || super.isCommandAvailable(command)
 
-        /** The DAC volume came or went ([routeChanged]), or moved. Told by the service. */
+        /** [routeChanged] is true when the DAC volume came or went, rather than moved. */
         fun onDacVolumeChanged(routeChanged: Boolean) {
             if (routeChanged) {
                 val commands = availableCommands
@@ -793,9 +848,8 @@ class PlaybackService : MediaLibraryService() {
             if (!dac) super.setDeviceMuted(muted, flags)
         }
 
-        // Shuffle is a queue edit (BitChord's QueueShuffle), never the player's own
-        // hidden order: a car, Bluetooth or the notification asking for shuffle
-        // gets the same toggle as the app's button.
+        // Shuffle is a queue edit, so a car, Bluetooth or the notification gets the same toggle as the
+        // app's button.
         override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) {
             if (shuffleModeEnabled != QueueShuffle.enabled.value) QueueShuffle.toggle(this)
         }
@@ -816,7 +870,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
             crossfade.onSkipRequested()
-            // A seek inside the song (the seek bar) is no skip: no fade.
+            // A seek inside the song is no skip: no fade.
             if (mediaItemIndex == currentMediaItemIndex) return super.seekTo(mediaItemIndex, positionMs)
             fade.skip(wrappedPlayer) { super.seekTo(mediaItemIndex, positionMs) }
         }
@@ -842,18 +896,15 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    /**
-     * The widget's star and Shuffle (as BitChord's notification commands), and the
-     * browse tree, search and play requests Android Auto sends (BitChord's
-     * MediaLibraryCallback).
-     */
+    /** The widget's commands, and the browse, search and play requests Android Auto sends. */
     private inner class LibraryCallback : MediaLibrarySession.Callback {
-        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-            // Like and Shuffle are this app's own (its widget and UI); other apps that
-            // connect for playback controls get the standard commands only.
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            // Like and Shuffle are the app's own; other apps get the standard commands only.
             val own = controller.packageName == packageName
-            // Browsing the library only for Ghostly, the system and Android Auto
-            // (BrowseAccess); every other app gets the playback controls alone.
+            // See [BrowseAccess].
             val base = if (BrowseAccess.mayBrowse(this@PlaybackService, controller)) {
                 MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
             } else {
@@ -878,17 +929,18 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<SessionResult> {
             val player = session.player
             when (customCommand.customAction) {
-                ACTION_TOGGLE_FAVORITE -> player.currentMediaItem?.mediaId?.toLongOrNull()?.let { Playlists.toggleLike(it) }
+                ACTION_TOGGLE_FAVORITE -> player.currentMediaItem?.mediaId?.toLongOrNull()?.let {
+                    Playlists.toggleLike(it)
+                }
+
                 ACTION_TOGGLE_SHUFFLE -> QueueShuffle.toggle(player)
+
                 else -> return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
 
-        /**
-         * Play pressed on headphones, a car or the system's media card after the
-         * app was closed: the saved queue, where it was left.
-         */
+        /** Play pressed on headphones, a car or the system's media card after the app was closed. */
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -896,7 +948,7 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
             val player = mediaSession.player
             if (player.mediaItemCount > 0) {
-                // Already restored (the service's own restore got there first).
+                // The service's own restore got there first.
                 return@future MediaSession.MediaItemsWithStartPosition(
                     List(player.mediaItemCount) { player.getMediaItemAt(it) },
                     player.currentMediaItemIndex.coerceAtLeast(0),
@@ -975,8 +1027,7 @@ class PlaybackService : MediaLibraryService() {
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future(Dispatchers.IO) {
             val (resolved, start) = autoLibrary.resolve(mediaItems, startIndex)
-            // Played from a car or a voice command: a fresh list, so shuffle as a
-            // queue edit starts off, and the player's own shuffle stays off.
+            // Played from a car or a voice command: a fresh list, so shuffle starts off.
             if (resolved !== mediaItems) QueueShuffle.setEnabled(false)
             MediaSession.MediaItemsWithStartPosition(
                 ImmutableList.copyOf(resolved),
@@ -990,13 +1041,11 @@ class PlaybackService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: List<MediaItem>,
         ): ListenableFuture<List<MediaItem>> = scope.future(Dispatchers.IO) {
-            // Item by item: the app's own adds (which carry their file and queue tag)
-            // stay as they are; a browser's row adds just its song.
+            // Items that already carry their file and queue tag stay as they are.
             mediaItems.mapNotNull { autoLibrary.resolveOne(it) }
         }
     }
 
-    /** Writes what the widgets show and redraws them (BitChord's publishWidgetState). */
     private fun publishWidgetState(playing: Boolean? = null) {
         val player = session?.player ?: return
         val item = player.currentMediaItem
@@ -1013,7 +1062,7 @@ class PlaybackService : MediaLibraryService() {
             title = item.mediaMetadata.title?.toString().orEmpty(),
             artist = item.mediaMetadata.artist?.toString().orEmpty(),
             artworkUrl = albumId?.let { "$id:$it" },
-            // playWhenReady, not isPlaying -- see MediaWidgetSnapshot.isPlaying.
+            // playWhenReady, not isPlaying; see MediaWidgetSnapshot.isPlaying.
             isPlaying = playing ?: player.playWhenReady,
             hasPrevious = player.hasPreviousMediaItem(),
             hasNext = player.hasNextMediaItem(),
@@ -1040,20 +1089,17 @@ class PlaybackService : MediaLibraryService() {
     }
 
     companion object {
-        /** The player's audio session, for opening the system equalizer from Settings. */
+        /** For opening the system equalizer from Settings. */
         @Volatile var audioSessionId: Int = 0
 
-        /**
-         * Media3's stock threshold is 100ms, which eats the breaths and rests
-         * inside a song; a second-long floor only trims dead air (BitChord).
-         */
+        /** Media3's default of 100ms eats the breaths and rests inside a song. */
         private const val MIN_SILENCE_US = 1_000_000L
 
         private val HEADPHONE_TYPES = buildSet {
             add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
             add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
             add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
-            if (android.os.Build.VERSION.SDK_INT >= 31) {
+            if (Build.VERSION.SDK_INT >= 31) {
                 add(AudioDeviceInfo.TYPE_BLE_HEADSET)
                 add(AudioDeviceInfo.TYPE_BLE_SPEAKER)
             }
@@ -1079,7 +1125,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
-        runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback) }
+        runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback) }
         outputReconfigureJob?.cancel()
         audioManager?.unregisterAudioDeviceCallback(outputDeviceCallback)
         UsbDirectDevices.onChanged = null
@@ -1093,7 +1139,7 @@ class PlaybackService : MediaLibraryService() {
         ListeningRecorder.onStopped()
         session?.player?.let { QueueStore.save(this, it) }
         publishWidgetState(playing = false)
-        // Tell the system equalizer this audio session is gone.
+        // Tells the system equalizer this audio session is gone.
         sendBroadcast(
             Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION)
                 .putExtra(AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
@@ -1109,15 +1155,15 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun MediaItem.toScrobbleTrack(): ScrobbleTrack? {
-        val m = mediaMetadata
-        val title = m.title?.toString() ?: return null
-        val artist = m.artist?.toString()?.takeIf { it != "Unknown artist" } ?: return null
+        val metadata = mediaMetadata
+        val title = metadata.title?.toString() ?: return null
+        val artist = metadata.artist?.toString()?.takeIf { it != "Unknown artist" } ?: return null
         return ScrobbleTrack(
             id = mediaId,
             title = title,
             artist = artist,
-            album = m.albumTitle?.toString()?.takeIf { it != "Unknown album" },
-            durationMs = m.durationMs ?: 0L,
+            album = metadata.albumTitle?.toString()?.takeIf { it != "Unknown album" },
+            durationMs = metadata.durationMs ?: 0L,
         )
     }
 }

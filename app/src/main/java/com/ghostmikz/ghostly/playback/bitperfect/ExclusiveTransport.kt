@@ -23,28 +23,30 @@ internal object ExclusiveNative {
     }
 
     external fun open(rate: Int, channels: Int, bits: Int, device: Int): Long
+
     external fun bits(handle: Long): Int
+
     external fun device(handle: Long): Int
+
     external fun capacity(handle: Long): Int
+
     external fun write(handle: Long, data: ByteBuffer, offset: Int, count: Int): Int
+
     external fun start(handle: Long)
+
     external fun pause(handle: Long)
+
     external fun flush(handle: Long)
+
     external fun frames(handle: Long): Long
+
     external fun close(handle: Long)
 }
 
 /**
- * Exact-rate PCM through an AAudio exclusive stream, for a player whose DAC is
- * built in: a DAP's headphone output or line out. The native side opens the
- * stream at the track's own rate and channel count with conversion disabled,
- * and accepts it only if Android granted exclusive mode exactly as asked. If
- * the track's own format is refused and conversion is allowed, the next best
- * is asked for the same way.
- *
- * The output is pinned to the wired headphone device when there is one, as
- * Mornye does, so a DAP whose default route is its speaker still plays
- * through its DAC.
+ * Exact-rate PCM through an AAudio exclusive stream, for a player with a built-in DAC. Accepted
+ * only if Android grants exclusive mode exactly as asked. Pinned to the wired headphone device when
+ * there is one, since some players default to their speaker.
  */
 internal class ExclusiveTransport private constructor(
     private val manager: AudioManager,
@@ -78,10 +80,12 @@ internal class ExclusiveTransport private constructor(
      * The write cap in whole frames: the native writer rejects a size that does
      * not split into frames, and 3- or 6-byte frames don't divide [MAX_WRITE].
      */
-    private val maxWrite: Int = (channelCount * (outputBits / 8)).coerceAtLeast(1).let { frame -> (MAX_WRITE / frame) * frame }
+    private val maxWrite: Int =
+        (channelCount * (outputBits / 8)).coerceAtLeast(1).let { frame -> (MAX_WRITE / frame) * frame }
 
     override fun write(buffer: ByteBuffer): Int {
-        val count = call { ExclusiveNative.write(handle, buffer, buffer.position(), minOf(buffer.remaining(), maxWrite)) }
+        val count =
+            call { ExclusiveNative.write(handle, buffer, buffer.position(), minOf(buffer.remaining(), maxWrite)) }
         buffer.position(buffer.position() + count)
         return count
     }
@@ -133,15 +137,29 @@ internal class ExclusiveTransport private constructor(
 
         /** The wired headphones or headset this mode plays to; null with nothing plugged in. */
         fun wiredOutput(manager: AudioManager): AudioDeviceInfo? =
-            runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrDefault(emptyArray()).firstOrNull {
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
-            }
+            runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
+                .getOrDefault(emptyArray())
+                .firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                }
 
-        fun open(manager: AudioManager, rate: Int, channels: Int, sourceBits: Int, convert: Boolean): ExclusiveTransport {
+        fun open(
+            manager: AudioManager,
+            rate: Int,
+            channels: Int,
+            sourceBits: Int,
+            convert: Boolean,
+        ): ExclusiveTransport {
             // Never the default route (device 0, usually the speaker).
             val wired = wiredOutput(manager) ?: throw BitPerfectTransportException("no_wired_output")
             val offered = wired.sampleRates.takeIf { it.isNotEmpty() }?.toList() ?: BitPerfectPcm.STANDARD_RATES
-            val rates = if (convert) BitPerfectPcm.rankRates(rate, offered + rate).take(MAX_RATE_ATTEMPTS) else listOf(rate)
+            val rates = if (convert) {
+                BitPerfectPcm.rankRates(rate, offered + rate).take(MAX_RATE_ATTEMPTS)
+            } else {
+                listOf(
+                    rate,
+                )
+            }
             val depths = if (convert) listOf(32, 24, 16).filter { it <= sourceBits } else listOf(sourceBits)
             var openedRate = rate
             var failure: Throwable? = null
@@ -162,8 +180,17 @@ internal class ExclusiveTransport private constructor(
             if (handle == 0L) throw BitPerfectTransportException("exclusive_unavailable", failure)
             try {
                 val device = ExclusiveNative.device(handle)
-                val name = (if (wired.id == device) wired else wiredOutput(manager)?.takeIf { it.id == device })?.productName?.toString()
-                    ?.takeIf { it.isNotBlank() } ?: "AAudio"
+                val name =
+                    (
+                        if (wired.id ==
+                            device
+                        ) {
+                            wired
+                        } else {
+                            wiredOutput(manager)?.takeIf { it.id == device }
+                        }
+                        )?.productName?.toString()
+                        ?.takeIf { it.isNotBlank() } ?: "AAudio"
                 return ExclusiveTransport(
                     manager = manager,
                     handle = handle,

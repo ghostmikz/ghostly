@@ -6,7 +6,9 @@
  */
 package com.ghostmikz.ghostly.ui.skins
 
+import android.os.Build
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -35,7 +38,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameMillis
-import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -59,6 +61,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -79,6 +82,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.ghostmikz.ghostly.lyrics.LyricAlignment
 import com.ghostmikz.ghostly.lyrics.LyricLine
+import com.ghostmikz.ghostly.ui.lyrics.rememberIsForeground
 import java.text.Bidi
 import java.text.BreakIterator
 import kotlin.math.PI
@@ -92,10 +96,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Tight poster display typography with vertical glyph padding trimmed so stacked
- * rows sit close together like a concert poster.
- */
+/** Tight display type with the vertical glyph padding trimmed. */
 internal fun posterExpressiveType(
     size: TextUnit,
     fontFamily: FontFamily?,
@@ -111,25 +112,24 @@ internal fun posterExpressiveType(
     textMotion = TextMotion.Animated,
 )
 
-/** First-strong LTR directionality check matching Mochy's poster RTL detection. */
+/** The first strongly directional character decides. */
 internal fun posterIsRtlText(text: CharSequence): Boolean {
     var i = 0
     while (i < text.length) {
-        val cp = Character.codePointAt(text, i)
-        when (Character.getDirectionality(cp)) {
+        val codePoint = Character.codePointAt(text, i)
+        when (Character.getDirectionality(codePoint)) {
             Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
+
             Character.DIRECTIONALITY_RIGHT_TO_LEFT,
-            Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return true
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,
+            -> return true
         }
-        i += Character.charCount(cp)
+        i += Character.charCount(codePoint)
     }
     return false
 }
 
-/**
- * Picks one short word (>= 3 chars, first shortest) to be emphasized at 1.55x
- * while stepping down very long words so they fit comfortably in the poster box.
- */
+/** Emphasizes the first shortest word of 3 or more characters, and steps very long words down to fit. */
 internal fun posterWordScales(words: List<String>): FloatArray {
     val emphasised = words.withIndex()
         .filter { it.value.length >= 3 }
@@ -145,16 +145,12 @@ internal fun posterWordScales(words: List<String>): FloatArray {
     }
 }
 
-/**
- * Scripts whose characters are separate shapes and can move letter-by-letter.
- * Joined/shaped scripts (Arabic, Devanagari, Thai, Han, Kana, etc.) stay whole
- * so ligatures and strokes are never torn apart.
- */
+/** Joined or shaped scripts stay whole, so ligatures are never torn apart. */
 internal fun posterSplitsIntoLetters(text: String, start: Int = 0, end: Int = text.length): Boolean {
     var i = start
     while (i < end) {
-        val cp = text.codePointAt(i)
-        when (Character.UnicodeScript.of(cp)) {
+        val codePoint = text.codePointAt(i)
+        when (Character.UnicodeScript.of(codePoint)) {
             Character.UnicodeScript.LATIN,
             Character.UnicodeScript.GREEK,
             Character.UnicodeScript.CYRILLIC,
@@ -162,36 +158,38 @@ internal fun posterSplitsIntoLetters(text: String, start: Int = 0, end: Int = te
             Character.UnicodeScript.GEORGIAN,
             Character.UnicodeScript.HANGUL,
             Character.UnicodeScript.COMMON,
-            Character.UnicodeScript.INHERITED -> Unit
+            Character.UnicodeScript.INHERITED,
+            -> Unit
+
             else -> return false
         }
-        i += Character.charCount(cp)
+        i += Character.charCount(codePoint)
     }
     return true
 }
 
 private const val SYLLABLE_GLYPH_WEIGHT = 3
 
-/** Letters' worth of singing: a CJK/Hangul syllable counts as 3 Latin letters. */
+/** A CJK or Hangul syllable counts as 3 Latin letters. */
 internal fun posterSungLength(text: String, start: Int = 0, end: Int = text.length): Int {
-    var n = 0
+    var count = 0
     var i = start
     while (i < end) {
-        val cp = text.codePointAt(i)
-        val isSyllable = when (Character.UnicodeScript.of(cp)) {
+        val codePoint = text.codePointAt(i)
+        val isSyllable = when (Character.UnicodeScript.of(codePoint)) {
             Character.UnicodeScript.HAN,
             Character.UnicodeScript.HIRAGANA,
             Character.UnicodeScript.KATAKANA,
-            Character.UnicodeScript.HANGUL -> true
+            Character.UnicodeScript.HANGUL,
+            -> true
+
             else -> false
         }
-        n += if (isSyllable) SYLLABLE_GLYPH_WEIGHT else 1
-        i += Character.charCount(cp)
+        count += if (isSyllable) SYLLABLE_GLYPH_WEIGHT else 1
+        i += Character.charCount(codePoint)
     }
-    return n.coerceAtLeast(1)
+    return count.coerceAtLeast(1)
 }
-
-// ---- Expressive Title ----------------------------------------------------------------
 
 private const val TITLE_SPACING = 0.24f
 
@@ -277,10 +275,7 @@ private fun posterTitleFits(
     return total + rowHeight <= maxHeight
 }
 
-/**
- * Song title styled as a poster with mixed word scales and a staggered word rise
- * on each new track (shown when lyrics are unavailable or still loading).
- */
+/** The song title as a poster, for when lyrics are unavailable or still loading. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PosterExpressiveTitle(
@@ -345,9 +340,10 @@ internal fun PosterExpressiveTitle(
                         modifier = Modifier.graphicsLayer {
                             if (!reduceMotion) {
                                 val delay = index * 0.09f
-                                val p = ((enter.value - delay) / (1f - delay).coerceAtLeast(0.2f)).coerceIn(0f, 1f)
-                                translationY = (1f - p) * 30.dp.toPx()
-                                alpha = p
+                                val progress =
+                                    ((enter.value - delay) / (1f - delay).coerceAtLeast(0.2f)).coerceIn(0f, 1f)
+                                translationY = (1f - progress) * 30.dp.toPx()
+                                alpha = progress
                             }
                         },
                     )
@@ -356,8 +352,6 @@ internal fun PosterExpressiveTitle(
         }
     }
 }
-
-// ---- Expressive Lyrics ---------------------------------------------------------------
 
 internal const val POSTER_ENTER_LEAD_MS = 420L
 private const val POSTER_ENTER_MS = 560f
@@ -391,7 +385,7 @@ internal class PosterTimedWord(val text: String, val startMs: Long, val endMs: L
     val sungLength: Int = posterSungLength(text)
 }
 
-/** Flattens lead and background vocals, pairing optional translation/romanization sub-lines. */
+/** Flattens lead and background vocals, pairing them with their sub-lines. */
 internal fun posterPrepareLines(
     lines: List<LyricLine>,
     subLines: List<LyricLine>?,
@@ -404,10 +398,11 @@ internal fun posterPrepareLines(
             val subText = sub?.text?.takeIf { it.isNotBlank() && it != line.text }
             out += PosterLineEntry(line.copy(background = null), subText, subAlpha, isBackground = false)
         }
-        val bg = line.background
-        if (bg != null && !bg.isGap && bg.text.isNotBlank()) {
-            val bgSub = sub?.background?.text?.takeIf { it.isNotBlank() && it != bg.text }
-            out += PosterLineEntry(bg.copy(alignment = LyricAlignment.End), bgSub, subAlpha, isBackground = true)
+        val background = line.background
+        if (background != null && !background.isGap && background.text.isNotBlank()) {
+            val bgSub = sub?.background?.text?.takeIf { it.isNotBlank() && it != background.text }
+            out +=
+                PosterLineEntry(background.copy(alignment = LyricAlignment.End), bgSub, subAlpha, isBackground = true)
         }
     }
     return out.sortedBy { it.line.timeMs }
@@ -422,8 +417,8 @@ internal fun posterSideOf(entry: PosterLineEntry, duet: Boolean, rtl: Boolean): 
 }
 
 /**
- * Word timings for [line]: uses real word-level timestamps when present, or distributes
- * 86% of the line's available duration across words weighted by character length.
+ * Uses real word timings when present; otherwise spreads 86% of the line's time across its words by
+ * length.
  */
 internal fun posterTimedWords(line: LyricLine, nextStartMs: Long?): List<PosterTimedWord> {
     val synced = line.words.filter { it.text.isNotBlank() }
@@ -446,12 +441,12 @@ internal fun posterTimedWords(line: LyricLine, nextStartMs: Long?): List<PosterT
         val breaker = BreakIterator.getWordInstance()
         breaker.setText(line.text)
         buildList {
-            var s = breaker.first()
+            var start = breaker.first()
             var e = breaker.next()
             while (e != BreakIterator.DONE) {
-                val tok = line.text.substring(s, e).trim()
+                val tok = line.text.substring(start, e).trim()
                 if (tok.isNotEmpty()) add(tok)
-                s = e
+                start = e
                 e = breaker.next()
             }
         }.ifEmpty { rawTokens }
@@ -483,12 +478,7 @@ internal fun posterEnterTimes(entries: List<PosterLineEntry>): LongArray = LongA
     }
 }
 
-internal data class PosterInterlude(
-    val startMs: Long,
-    val endMs: Long,
-    val afterIndex: Int,
-    val side: PosterLineSide,
-)
+internal data class PosterInterlude(val startMs: Long, val endMs: Long, val afterIndex: Int, val side: PosterLineSide)
 
 internal fun posterInterludesOf(
     entries: List<PosterLineEntry>,
@@ -514,13 +504,10 @@ internal fun posterInterludesOf(
     return gaps
 }
 
-internal fun posterOverlapsOf(
-    entries: List<PosterLineEntry>,
-    ends: LongArray,
-    enterAts: LongArray,
-): BooleanArray = BooleanArray(entries.size) { i ->
-    i < entries.lastIndex && ends[i] - 100L > enterAts[i + 1]
-}
+internal fun posterOverlapsOf(entries: List<PosterLineEntry>, ends: LongArray, enterAts: LongArray): BooleanArray =
+    BooleanArray(entries.size) { i ->
+        i < entries.lastIndex && ends[i] - 100L > enterAts[i + 1]
+    }
 
 internal fun posterExitTimes(
     entries: List<PosterLineEntry>,
@@ -532,8 +519,13 @@ internal fun posterExitTimes(
     val next = index + 1
     when {
         next !in entries.indices -> null
-        interludes.any { it.afterIndex == index } -> (ends[index] + POSTER_GAP_EXIT_DELAY_MS).coerceAtMost(enterAts[next])
+
+        interludes.any { it.afterIndex == index } -> (ends[index] + POSTER_GAP_EXIT_DELAY_MS).coerceAtMost(
+            enterAts[next],
+        )
+
         overlaps[index] -> ends[index] + 150L
+
         else -> (ends[index] - 100L).coerceIn(enterAts[next], max(enterAts[next], entries[next].line.timeMs))
     }
 }
@@ -640,7 +632,8 @@ private class PosterLineCells(
             val w = cell.word
             settled = max(settled, max(w.startMs, w.endMs))
             liveFrom[i] = w.startMs
-            liveUntil[i] = maxOf(settled, w.endMs + POSTER_ACTIVE_FADE_MS.toLong(), w.startMs + growSpanOf(w).toLong()) + 1L
+            liveUntil[i] =
+                maxOf(settled, w.endMs + POSTER_ACTIVE_FADE_MS.toLong(), w.startMs + growSpanOf(w).toLong()) + 1L
         }
     }
 
@@ -670,11 +663,11 @@ private class PosterLineCells(
             var rowWidth = 0f
             while (j < words.size && words[j].row == row) {
                 val w = words[j]
-                val s = if (w.rest >= 1f) 1f else w.rest + (1f - w.rest) * grow(w.word, t)
-                scale[j] = s
-                baseline = max(baseline, w.baseline * s)
-                height = max(height, w.height * s)
-                rowWidth += w.width * s + (if (j > i) spacePx else 0f)
+                val drawnScale = if (w.rest >= 1f) 1f else w.rest + (1f - w.rest) * grow(w.word, t)
+                scale[j] = drawnScale
+                baseline = max(baseline, w.baseline * drawnScale)
+                height = max(height, w.height * drawnScale)
+                rowWidth += w.width * drawnScale + (if (j > i) spacePx else 0f)
                 j++
             }
             var cx = when (side) {
@@ -704,22 +697,20 @@ private class PosterLineCells(
 
     fun headAt(t: Long): Float {
         for (w in words) {
-            val n = w.letters.size
+            val letterCount = w.letters.size
             if (t < w.word.startMs) return w.charStart.toFloat()
             if (t < w.word.endMs) {
                 val span = (w.word.endMs - w.word.startMs).coerceAtLeast(1L)
-                return w.charStart + n * ((t - w.word.startMs).toFloat() / span)
+                return w.charStart + letterCount * ((t - w.word.startMs).toFloat() / span)
             }
         }
         return chars.toFloat()
     }
 }
 
-private fun grow(word: PosterTimedWord, t: Long): Float =
-    smootherstep((t - word.startMs) / growSpanOf(word))
+private fun grow(word: PosterTimedWord, t: Long): Float = smootherstep((t - word.startMs) / growSpanOf(word))
 
-private fun growSpanOf(word: PosterTimedWord): Float =
-    max(520f, (word.endMs - word.startMs) * 0.75f)
+private fun growSpanOf(word: PosterTimedWord): Float = max(520f, (word.endMs - word.startMs) * 0.75f)
 
 private fun smoothstep(x: Float): Float {
     val t = x.coerceIn(0f, 1f)
@@ -738,8 +729,7 @@ private fun easeOutCubic(x: Float): Float {
 
 private object PosterBlurCache {
     private val map = object : LinkedHashMap<Int, BlurEffect>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, BlurEffect>): Boolean =
-            size > 64
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, BlurEffect>): Boolean = size > 64
     }
 
     fun get(radiusPx: Float): BlurEffect {
@@ -802,8 +792,11 @@ private fun measurePosterLine(
     val lineHeightBudget = (maxHeight - subsHeight).coerceAtLeast(maxHeight * 0.60f)
 
     val scales = posterWordScales(words.map { it.text })
+
     fun style(i: Int, base: Float) =
-        posterExpressiveType(with(density) { (base * scales[i]).toSp() }, fontFamily, FontWeight.Bold).copy(color = color)
+        posterExpressiveType(with(density) { (base * scales[i]).toSp() }, fontFamily, FontWeight.Bold).copy(
+            color = color,
+        )
 
     val minBasePx = minOf(basePx, with(density) { 12.sp.toPx() })
     var base = basePx
@@ -820,17 +813,17 @@ private fun measurePosterLine(
         var total = 0f
         var widest = 0f
         wholes.forEachIndexed { i, layout ->
-            val ww = layout.size.width.toFloat()
-            if (x > 0f && x + ww > fitWidth) {
+            val wordWidth = layout.size.width.toFloat()
+            if (x > 0f && x + wordWidth > fitWidth) {
                 total += rowHeight * 0.98f
                 rowHeight = 0f
                 x = 0f
                 row++
             }
             rows[i] = row
-            x += ww + space
+            x += wordWidth + space
             rowHeight = max(rowHeight, layout.size.height.toFloat())
-            widest = max(widest, ww)
+            widest = max(widest, wordWidth)
         }
         total += rowHeight
         val atFloor = base <= minBasePx + 0.5f
@@ -839,20 +832,28 @@ private fun measurePosterLine(
             val graphemes = BreakIterator.getCharacterInstance()
             val cells = words.mapIndexed { i, w ->
                 val whole = wholes[i]
-                val st = style(i, base)
+                val wordStyle = style(i, base)
                 val bounds = letterBounds(w.text, graphemes)
                 val pieces = bounds.size - 1
-                val letters = if (pieces == 1) arrayOf(whole) else Array(pieces) { k ->
-                    measurer.measure(
-                        w.text.substring(bounds[k], bounds[k + 1]),
-                        st,
-                        maxLines = 1,
-                        softWrap = false,
-                        constraints = Constraints(),
-                    )
+                val letters = if (pieces == 1) {
+                    arrayOf(whole)
+                } else {
+                    Array(pieces) { k ->
+                        measurer.measure(
+                            w.text.substring(bounds[k], bounds[k + 1]),
+                            wordStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                            constraints = Constraints(),
+                        )
+                    }
                 }
-                val letterX = if (pieces == 1) FloatArray(1) else FloatArray(pieces) { k ->
-                    whole.getHorizontalPosition(bounds[k], usePrimaryDirection = true)
+                val letterX = if (pieces == 1) {
+                    FloatArray(1)
+                } else {
+                    FloatArray(pieces) { k ->
+                        whole.getHorizontalPosition(bounds[k], usePrimaryDirection = true)
+                    }
                 }
                 val sizePx = base * scales[i]
                 PosterWordCell(
@@ -901,12 +902,8 @@ private class PosterLineCache {
 }
 
 /**
- * Full Mochy-style expressive poster lyrics renderer:
- * - Mixed-scale poster typography with dynamic emphasized-word growth & reflow
- * - Per-word staggered enter/exit layers with scale-around-pivot and GPU blur
- * - Per-letter rise wave, traveling scale wave, held-note swell, horizontal gradient sweep,
- *   and half-res GPU-blurred vocal glow
- * - Smooth overlapping-line glide-up, 3-dot interlude countdown, and optional sub-lines
+ * The Poster's lyrics: mixed-scale type that grows, lifts and glows word by word, with a three-dot
+ * countdown between verses.
  */
 @Composable
 internal fun PosterExpressiveLyrics(
@@ -952,15 +949,15 @@ internal fun PosterExpressiveLyrics(
             val cur = lastAtOrBefore(enterAts, t)
             if (cur < 0) return@derivedStateOf -1
             if (reduceMotion) return@derivedStateOf cur
-            var f = cur
-            while (f > 0) {
-                val exit = exitAts[f - 1] ?: break
-                val wordCount = entries[f - 1].line.words.size.takeIf { it > 0 }
-                    ?: entries[f - 1].line.text.count { it == ' ' } + 1
+            var first = cur
+            while (first > 0) {
+                val exit = exitAts[first - 1] ?: break
+                val wordCount = entries[first - 1].line.words.size.takeIf { it > 0 }
+                    ?: entries[first - 1].line.text.count { it == ' ' } + 1
                 val goneAt = exit + (wordCount + 1) * POSTER_EXIT_STAGGER_MS.toLong() + POSTER_EXIT_MS.toLong()
-                if (t < goneAt) f-- else break
+                if (t < goneAt) first-- else break
             }
-            f
+            first
         }
     }
     val activeGap by remember(interludes, clock) {
@@ -977,16 +974,19 @@ internal fun PosterExpressiveLyrics(
 
         val basePx = with(density) { baseSize.toPx() }
         val stackGapPx = with(density) { 14.dp.toPx() }
-        val cache = remember(entries, widthPx, heightPx, basePx, color, fontFamily, density.density, density.fontScale) {
-            PosterLineCache()
-        }
+        val cache =
+            remember(entries, widthPx, heightPx, basePx, color, fontFamily, density.density, density.fontScale) {
+                PosterLineCache()
+            }
 
         suspend fun measure(cacheKey: PosterLineCacheKey): PosterLineCells = withContext(Dispatchers.Default) {
             val index = cacheKey.index
-            val concurrent = (1 +
-                (if (index > 0 && overlaps[index - 1]) 1 else 0) +
-                (if (index > 1 && overlaps[index - 2] && overlaps[index - 1]) 1 else 0) +
-                (if (overlaps[index]) 1 else 0)).coerceIn(1, 3)
+            val concurrent = (
+                1 +
+                    (if (index > 0 && overlaps[index - 1]) 1 else 0) +
+                    (if (index > 1 && overlaps[index - 2] && overlaps[index - 1]) 1 else 0) +
+                    (if (overlaps[index]) 1 else 0)
+                ).coerceIn(1, 3)
             val budget = if (concurrent > 1) {
                 ((heightPx * 0.94f - stackGapPx * (concurrent - 1)) / concurrent.toFloat()).coerceAtLeast(1f)
             } else {
@@ -1006,7 +1006,7 @@ internal fun PosterExpressiveLyrics(
             )
         }
 
-        // Pre-measure the next line off-thread one frame after the current line lands.
+        // Measured off the main thread, one frame after the current line lands.
         LaunchedEffect(shown, cache) {
             withFrameMillis { }
             cache.keepOnly((first - 1)..(shown + 1))
@@ -1084,8 +1084,6 @@ internal fun PosterExpressiveLyrics(
     }
 }
 
-// ---- Interlude Dots ------------------------------------------------------------------
-
 private const val DOT_COUNT = 3
 private val DOT_ROW_HEIGHT = 56.dp
 private val DOT_SIZE = 12.dp
@@ -1133,7 +1131,10 @@ private fun PosterInterludeRow(
         }
         if (visible) {
             launch {
-                heightAnim.animateTo(1f, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow))
+                heightAnim.animateTo(
+                    1f,
+                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow),
+                )
             }
             pops.forEachIndexed { index, pop ->
                 launch {
@@ -1151,7 +1152,7 @@ private fun PosterInterludeRow(
         }
     }
 
-    val foreground = com.ghostmikz.ghostly.ui.lyrics.rememberIsForeground()
+    val foreground = rememberIsForeground()
     LaunchedEffect(gap.startMs, gap.endMs, visible, foreground) {
         if (!visible || !foreground) return@LaunchedEffect
         var lastDotMs = 0L
@@ -1167,7 +1168,8 @@ private fun PosterInterludeRow(
                     val fill = smoothstep((progress - sliceStart) * DOT_COUNT / DOT_FADE_FRACTION)
                     fills[index].floatValue = fill
                     val litAt = sliceStart + DOT_FADE_FRACTION / DOT_COUNT
-                    glows[index].floatValue = if (progress < litAt) fill else exp(-((progress - litAt) * span) / DOT_GLOW_FADE_MS)
+                    glows[index].floatValue =
+                        if (progress < litAt) fill else exp(-((progress - litAt) * span) / DOT_GLOW_FADE_MS)
                 }
             }
         }
@@ -1218,9 +1220,13 @@ private fun PosterInterludeRow(
                             val pop = pops[index].value
                             scaleX = pop
                             scaleY = pop
-                            alpha = (DOT_REST_ALPHA + (1f - DOT_REST_ALPHA) * fills[index].floatValue) * pop.coerceIn(0f, 1f)
+                            alpha =
+                                (DOT_REST_ALPHA + (1f - DOT_REST_ALPHA) * fills[index].floatValue) *
+                                pop.coerceIn(0f, 1f)
                             if (!reduceMotion) {
-                                val phase = frameMsState.longValue / DOT_BOB_PERIOD_MS * 2f * PI.toFloat() - index * DOT_BOB_PHASE_STEP
+                                val phase =
+                                    frameMsState.longValue / DOT_BOB_PERIOD_MS * 2f * PI.toFloat() -
+                                        index * DOT_BOB_PHASE_STEP
                                 translationY = sin(phase) * DOT_BOB_HEIGHT.toPx()
                             }
                         }
@@ -1256,8 +1262,6 @@ private fun PosterInterludeRow(
     }
 }
 
-// ---- Per-Word & Per-Letter Drawing ---------------------------------------------------
-
 @Composable
 private fun PosterAnimatedLine(
     cells: PosterLineCells,
@@ -1285,9 +1289,11 @@ private fun PosterAnimatedLine(
         else -> smoothstep((t - exitAt - order * POSTER_EXIT_STAGGER_MS) / POSTER_EXIT_MS)
     }
 
-    fun blurOf(order: Int, t: Long): Float =
-        if (!gpuBlur || reduceMotion) 0f
-        else (1f - enterOf(order, t)) * blurIn + exitOf(order, t) * blurOut
+    fun blurOf(order: Int, t: Long): Float = if (!gpuBlur || reduceMotion) {
+        0f
+    } else {
+        (1f - enterOf(order, t)) * blurIn + exitOf(order, t) * blurOut
+    }
 
     fun GraphicsLayerScope.motion(
         order: Int,
@@ -1313,7 +1319,8 @@ private fun PosterAnimatedLine(
         }
         val safeW = size.width.coerceAtLeast(1f)
         val safeH = size.height.coerceAtLeast(1f)
-        transformOrigin = TransformOrigin((pivotX - (x - bleed)) / safeW, (cells.totalHeight / 2f - (y - bleed)) / safeH)
+        transformOrigin =
+            TransformOrigin((pivotX - (x - bleed)) / safeW, (cells.totalHeight / 2f - (y - bleed)) / safeH)
         val blurred = blurOf(order, t) > POSTER_BLUR_SHOWN_PX
         compositingStrategy = if (blurred || (!mayGlow && alpha > 0.95f)) {
             CompositingStrategy.ModulateAlpha
@@ -1333,17 +1340,25 @@ private fun PosterAnimatedLine(
             Spacer(
                 modifier = Modifier
                     .layout { measurable, _ ->
-                        val p = measurable.measure(
+                        val placeable = measurable.measure(
                             Constraints.fixed(
                                 (cell.width + cell.bleed * 2f).roundToInt().coerceAtLeast(1),
                                 (cell.height + cell.bleed * 2f).roundToInt().coerceAtLeast(1),
                             ),
                         )
                         layout(0, 0) {
-                            p.placeWithLayer(0, 0) {
+                            placeable.placeWithLayer(0, 0) {
                                 val t = clock.longValue
                                 cells.frameAt(t)
-                                motion(w, t, cell.sizePx, cells.x[w], cells.y[w], cell.bleed, mayGlow = stage.value == PosterWordStage.Live)
+                                motion(
+                                    w,
+                                    t,
+                                    cell.sizePx,
+                                    cells.x[w],
+                                    cells.y[w],
+                                    cell.bleed,
+                                    mayGlow = stage.value == PosterWordStage.Live,
+                                )
                             }
                         }
                     }
@@ -1355,10 +1370,28 @@ private fun PosterAnimatedLine(
                         cells.frameAt(t)
                         if (moving && blurLayer != null) {
                             drawBlurred(blurLayer, blurOf(w, clockMs)) {
-                                drawPosterWord(cell, cells.scale[w], cells.headAt(t), t, color, dim, glowLayer, reduceMotion)
+                                drawPosterWord(
+                                    cell,
+                                    cells.scale[w],
+                                    cells.headAt(t),
+                                    t,
+                                    color,
+                                    dim,
+                                    glowLayer,
+                                    reduceMotion,
+                                )
                             }
                         } else {
-                            drawPosterWord(cell, cells.scale[w], cells.headAt(t), t, color, dim, glowLayer, reduceMotion)
+                            drawPosterWord(
+                                cell,
+                                cells.scale[w],
+                                cells.headAt(t),
+                                t,
+                                color,
+                                dim,
+                                glowLayer,
+                                reduceMotion,
+                            )
                         }
                     },
             )
@@ -1374,17 +1407,25 @@ private fun PosterAnimatedLine(
         Spacer(
             modifier = Modifier
                 .layout { measurable, _ ->
-                    val p = measurable.measure(
+                    val placeable = measurable.measure(
                         Constraints.fixed(
                             (sub.layout.size.width + sub.bleed * 2f).roundToInt().coerceAtLeast(1),
                             (sub.layout.size.height + sub.bleed * 2f).roundToInt().coerceAtLeast(1),
                         ),
                     )
                     layout(0, 0) {
-                        p.placeWithLayer(0, 0) {
+                        placeable.placeWithLayer(0, 0) {
                             val t = clock.longValue
                             cells.frameAt(t)
-                            motion(order, t, sub.layout.size.height * 1.6f, 0f, cells.subY[k], sub.bleed, mayGlow = false)
+                            motion(
+                                order,
+                                t,
+                                sub.layout.size.height * 1.6f,
+                                0f,
+                                cells.subY[k],
+                                sub.bleed,
+                                mayGlow = false,
+                            )
                         }
                     }
                 }
@@ -1431,12 +1472,12 @@ private fun DrawScope.drawPosterWord(
     reduceMotion: Boolean,
 ) {
     val word = cell.word
-    val n = cell.letters.size
-    if (n == 0) return
-    val k = (head - cell.charStart).coerceIn(0f, n.toFloat())
-    val through = k / n
+    val letterCount = cell.letters.size
+    if (letterCount == 0) return
+    val k = (head - cell.charStart).coerceIn(0f, letterCount.toFloat())
+    val through = k / letterCount
     val wordRise = smootherstep(through / 0.85f)
-    val soft = (cell.width / n * 1.15f).coerceAtLeast(1f)
+    val soft = (cell.width / letterCount * 1.15f).coerceAtLeast(1f)
     val frontAtHead = cell.width * through
     val front = frontAtHead + soft * through
     val litFrom = front - soft
@@ -1447,26 +1488,41 @@ private fun DrawScope.drawPosterWord(
     val active = smootherstep(through / 0.15f) * (1f - smootherstep((t - word.endMs) / POSTER_ACTIVE_FADE_MS))
 
     var glowing = false
-    for (i in 0 until n) {
-        val lx = cell.letterX[i]
-        val lw = cell.letters[i].size.width.toFloat()
+    for (i in 0 until letterCount) {
+        val letterX = cell.letterX[i]
+        val letterWidth = cell.letters[i].size.width.toFloat()
         val c = i.toFloat()
         if (reduceMotion) {
             cell.lift[i] = 0f
             cell.zoom[i] = 1f
             cell.glow[i] = 0f
         } else {
-            val letterRise = if (k >= n) 1f else smootherstep((k - c + POSTER_RISE_LEAD_CHARS) / POSTER_RISE_SPAN_CHARS)
+            val letterRise = if (k >=
+                letterCount
+            ) {
+                1f
+            } else {
+                smootherstep((k - c + POSTER_RISE_LEAD_CHARS) / POSTER_RISE_SPAN_CHARS)
+            }
             val rise = wordRise + (letterRise - wordRise) * POSTER_RISE_SHARE
             val d = k - (c + 0.5f)
             val wave = smootherstep((d + 1.6f) / 1.6f) * (1f - smootherstep(d / 3.2f)) * active
             val swell = swellEnvelope * smootherstep((k - c + 0.35f) / 1.4f)
             cell.lift[i] = (rise * 0.07f + wave * 0.025f + swell * 0.02f) * cell.sizePx
             cell.zoom[i] = 1f + wave * 0.035f + swell * 0.07f
-            val lit = ((front - (lx + lw / 2f)) / soft).coerceIn(0f, 1f)
+            val lit = ((front - (letterX + letterWidth / 2f)) / soft).coerceIn(0f, 1f)
             val since = k - (c + 0.5f)
             val trail = if (since <= 0f) 1f else 1f - smootherstep(since / POSTER_GLOW_TRAIL_CHARS)
-            val glow = if (lx >= front) 0f else (active * lit * (POSTER_GLOW_REST + (1f - POSTER_GLOW_REST) * trail) + swell * 0.6f).coerceIn(0f, 1f)
+            val glow = if (letterX >=
+                front
+            ) {
+                0f
+            } else {
+                (active * lit * (POSTER_GLOW_REST + (1f - POSTER_GLOW_REST) * trail) + swell * 0.6f).coerceIn(
+                    0f,
+                    1f,
+                )
+            }
             cell.glow[i] = if (glow > POSTER_GLOW_CUTOFF) glow else 0f
             if (glow > POSTER_GLOW_CUTOFF) glowing = true
         }
@@ -1515,9 +1571,9 @@ private fun DrawScope.drawPosterLetters(
             val glow = cell.glow[i]
             if (pass == PosterLetterPass.Glow && glow == 0f) continue
             val layout = cell.letters[i]
-            val lx = cell.letterX[i]
-            val lw = layout.size.width.toFloat()
-            val lh = layout.size.height.toFloat()
+            val letterX = cell.letterX[i]
+            val letterWidth = layout.size.width.toFloat()
+            val letterHeight = layout.size.height.toFloat()
             val zoom = cell.zoom[i]
             val shadow = if (pass == PosterLetterPass.Shadowed && glow > 0f) {
                 Shadow(color.copy(alpha = POSTER_GLOW_ALPHA * glow), Offset.Zero, cell.sizePx * POSTER_GLOW_SOFTNESS)
@@ -1525,19 +1581,27 @@ private fun DrawScope.drawPosterLetters(
                 Shadow.None
             }
             withTransform({
-                translate(lx, -cell.lift[i])
-                scale(zoom, zoom, pivot = Offset(lw / 2f, lh * 0.85f))
+                translate(letterX, -cell.lift[i])
+                scale(zoom, zoom, pivot = Offset(letterWidth / 2f, letterHeight * 0.85f))
             }) {
                 when {
-                    lx + lw <= litFrom -> drawText(
+                    letterX + letterWidth <= litFrom -> drawText(
                         layout,
-                        color = if (pass == PosterLetterPass.Glow) color.copy(alpha = POSTER_GLOW_ALPHA * glow) else color,
+                        color = if (pass ==
+                            PosterLetterPass.Glow
+                        ) {
+                            color.copy(alpha = POSTER_GLOW_ALPHA * glow)
+                        } else {
+                            color
+                        },
                         shadow = shadow,
                     )
-                    lx >= front -> drawText(layout, color = dim, shadow = Shadow.None)
+
+                    letterX >= front -> drawText(layout, color = dim, shadow = Shadow.None)
+
                     else -> {
-                        val litX = if (cell.rtl) cell.width - litFrom - lx else litFrom - lx
-                        val frontX = if (cell.rtl) cell.width - front - lx else front - lx
+                        val litX = if (cell.rtl) cell.width - litFrom - letterX else litFrom - letterX
+                        val frontX = if (cell.rtl) cell.width - front - letterX else front - letterX
                         drawText(
                             layout,
                             brush = Brush.horizontalGradient(0f to color, 1f to dim, startX = litX, endX = frontX),
@@ -1551,14 +1615,12 @@ private fun DrawScope.drawPosterLetters(
     }
 }
 
-/** ReChord's PlayerPlatformUi.android.kt: RenderEffect blur needs Android 12. */
+/** RenderEffect blur needs Android 12. */
 internal val renderEffectBlurSupported: Boolean
-    get() = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-/** Tight line box, so the big type sits where it is measured (ReChord's Android posterPlatformTextStyle). */
+/** A tight line box, so the type sits where it is measured. */
 @Suppress("DEPRECATION")
-internal fun posterPlatformTextStyle(): androidx.compose.ui.text.PlatformTextStyle? =
-    androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+internal fun posterPlatformTextStyle(): PlatformTextStyle? = PlatformTextStyle(includeFontPadding = false)
 
-/** ReChord's PlayerLyrics LYRIC_EASING. */
-private val LYRIC_EASING = androidx.compose.animation.core.CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
+private val LYRIC_EASING = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)

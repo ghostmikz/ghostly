@@ -8,64 +8,30 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * The playhead, deliberately kept out of [PlayerState].
- *
- * It moves twice a second; everything else on [PlayerState] moves on a track
- * change. Carried in the same object, the two are one snapshot read — and
- * [rememberPlayerState] returns a value, which makes it non-restartable, which
- * pushes that read up into its *caller's* scope. In this app the caller is the
- * root of the whole UI, so a ticking playhead invalidated the entire tree twice
- * a second: every tab, both floating bars, and the three real-time blurs
- * underneath them, whether or not anything on screen showed a position.
- *
- * Split out and held behind a stable object, the tick is a read of this alone.
- * Whoever draws a scrubber reads it and recomposes; nobody else hears about it.
- * Take care to keep it that way — reading [positionMs] high in the tree and
- * passing the `Long` down puts the invalidation straight back where it was.
+ * The playhead, deliberately kept out of [PlayerState]: it moves twice a second, and in the same
+ * object every tick would invalidate the whole UI. Don't read [positionMs] high in the tree and
+ * pass the value down, which does the same.
  */
 @Stable
 class PlaybackPosition {
-    /** The latest reading of the playhead. Written through [report], with the time it was taken. */
+    /** Written through [report]. */
     var positionMs by mutableLongStateOf(0L)
         private set
 
     /**
-     * When [positionMs] was read off the player, on the [System.nanoTime] clock.
-     *
-     * The lyrics run a clock of their own between readings, and the only thing
-     * that lets them use a reading is knowing *when* it was true. The moment the
-     * UI first sees one is not that: it waits on the main thread, and a busy
-     * frame there — a heavy recomposition, a collection, the blur stack — holds
-     * it back by as long as the frame takes. Dated by when it was seen, a reading
-     * from before a half-second stall looked half a second old, and the lyrics
-     * either stopped to wait for it or rolled back to meet it.
+     * On the [System.nanoTime] clock. The lyrics need to know when a reading was true, and a busy main
+     * thread delays when it is seen.
      */
     var sampledAtNanos by mutableLongStateOf(0L)
         private set
 
-    /**
-     * Bumped by the owner every time the playhead jumps on purpose — a seek, a
-     * skip, a repeat starting over — so the lyrics can tell a real jump from a
-     * reading that is merely late or early. Nothing else is allowed to move them
-     * backwards.
-     */
+    /** Bumped every time the playhead jumps on purpose, so the lyrics can tell a jump from a late reading. */
     var seeks by mutableIntStateOf(0)
 
-    /**
-     * False while playback is meant to be running but the playhead is not moving yet: a seek still
-     * waiting on its audio. The lyrics carry the position forward on the frame clock between
-     * reports, and through that wait they ran ahead of the song and then sat frozen until it
-     * caught up. The phone never sets it — Media3 already reports a buffering player as not
-     * playing — the desktop engine does, because its "playing" also drives Listen Together.
-     */
+    /** False while playback is meant to be running but is still waiting on its audio. */
     var advancing by mutableStateOf(true)
 
-    /**
-     * Records a reading of the playhead and when it was taken. Pass
-     * [sampledAtNanos] when the reading was made somewhere else and handed over
-     * — the desktop's audio thread — so it carries the moment it was true and
-     * not the moment it arrived.
-     */
+    /** Pass [sampledAtNanos] when the reading was taken earlier or on another thread. */
     fun report(positionMs: Long, sampledAtNanos: Long = System.nanoTime()) {
         this.positionMs = positionMs
         this.sampledAtNanos = sampledAtNanos

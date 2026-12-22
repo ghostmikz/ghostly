@@ -29,31 +29,11 @@ import java.nio.ByteOrder
 import kotlin.math.abs
 
 /**
- * Writes decoded PCM to a [BitPerfectTransport] untouched.
- *
- * Why not Media3's own sink with a custom `AudioOutputProvider`: that sink
- * converts every 24- and 32-bit stream to float before any output sees it,
- * and fades in the first 20 ms after every start and seek. The first loses
- * 32-bit sources outright; the second changes samples, which a DAC playing
- * DoP turns into a burst of noise. This sink does neither. It does the rest
- * of what a sink must — position from the device's own frame count, gapless
- * continuation while the format holds, a drain and reopen when it changes —
- * and nothing else.
- *
- * Volume, playback speed, silence skipping and audio effects are accepted and
- * ignored. Nothing upstream may scale a sample, and a speed other than 1x
- * would have to be resampled to be heard.
- *
- * The one exception, only with [com.ghostmikz.ghostly.data.Prefs.convertForLimitedDac]
- * on, is a track the DAC cannot take at all. [DacFormatConverter] then fits it
- * to what the transport opened at, and the status says so.
- *
- * A pause longer than [IDLE_RELEASE_MS] hands a direct USB or AAudio exclusive
- * device back (see [suspend]), so the DAC can power down while nothing plays.
- * What it had been given but not yet played is kept, and play resumes from
- * that exact frame on a reopened device.
- *
- * All calls arrive on the playback thread, as Media3 guarantees for a sink.
+ * Writes decoded PCM to a [BitPerfectTransport] untouched. Media3's own sink can't be used: it
+ * converts 24- and 32-bit streams to float, and fades in after every start and seek. Volume, speed,
+ * silence skipping and audio effects are ignored, since each would change the samples. The one
+ * exception is a track the DAC cannot take, which is converted when
+ * [com.ghostmikz.ghostly.data.Prefs.convertForLimitedDac] is on.
  */
 @OptIn(UnstableApi::class)
 internal class BitPerfectAudioSink(
@@ -143,7 +123,7 @@ internal class BitPerfectAudioSink(
     private var exact = true
     private var advancingReported = false
 
-    /** A transport failure raised where Media3 allows no exception, rethrown at the next buffer. */
+    /** Raised where Media3 allows no exception, so it is rethrown at the next buffer. */
     private var pendingFailure: BitPerfectTransportException? = null
 
     /** Whether this exact stream could be opened now; asks nothing of the device beyond a query. */
@@ -157,7 +137,7 @@ internal class BitPerfectAudioSink(
         return outputs.canOpen(format.sampleRate, format.channelCount, bits, this)
     }
 
-    /** Whether normal output must wait for the DAC to come back to Android; see [BitPerfectOutput.normalOutputPending]. */
+    /** See [BitPerfectOutput.normalOutputPending]. */
     fun holdsNormalOutput(): Boolean = outputs.normalOutputPending()
 
     override fun setListener(listener: AudioSink.Listener) {
@@ -184,12 +164,11 @@ internal class BitPerfectAudioSink(
         configured = Input(format)
     }
 
-    override fun handleBuffer(
-        buffer: ByteBuffer,
-        presentationTimeUs: Long,
-        encodedAccessUnitCount: Int,
-    ): Boolean {
-        pendingFailure?.let { pendingFailure = null; throw writeException(it) }
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        pendingFailure?.let {
+            pendingFailure = null
+            throw writeException(it)
+        }
         releaseIfIdle()
         val input = configured ?: return true
         if (suspended) {
@@ -202,7 +181,7 @@ internal class BitPerfectAudioSink(
                     "Bit-perfect output could not resume: ${error.message}",
                     AudioTrack.STATE_UNINITIALIZED,
                     input.format,
-                    /* isRecoverable = */ true,
+                    true,
                     error,
                 )
             }
@@ -229,7 +208,14 @@ internal class BitPerfectAudioSink(
                 val converter = converter
                 if (converter != null) {
                     converter.process(buffer, output)
-                } else if (!BitPerfectPcm.convert(buffer, input.encoding, input.channelCount, requireNotNull(transport).outputBits, output)) {
+                } else if (!BitPerfectPcm.convert(
+                        buffer,
+                        input.encoding,
+                        input.channelCount,
+                        requireNotNull(transport).outputBits,
+                        output,
+                    )
+                ) {
                     markInexact()
                 }
                 submittedFrames += (buffer.position() - before) / input.frameBytes
@@ -307,8 +293,7 @@ internal class BitPerfectAudioSink(
         }
     }
 
-    override fun isEnded(): Boolean =
-        (transport == null && !suspended) || (endOfStream && stopped && !hasPendingData())
+    override fun isEnded(): Boolean = (transport == null && !suspended) || (endOfStream && stopped && !hasPendingData())
 
     override fun hasPendingData(): Boolean {
         val held = output.hasRemaining() || resumeTail != null
@@ -353,11 +338,17 @@ internal class BitPerfectAudioSink(
 
     // Accepted and ignored: each would have to alter the samples to take effect.
     override fun setPlaybackParameters(playbackParameters: PlaybackParameters) = Unit
+
     override fun getPlaybackParameters(): PlaybackParameters = PlaybackParameters.DEFAULT
+
     override fun setSkipSilenceEnabled(skipSilenceEnabled: Boolean) = Unit
+
     override fun getSkipSilenceEnabled(): Boolean = false
+
     override fun setVolume(volume: Float) = Unit
+
     override fun setAuxEffectInfo(auxEffectInfo: AuxEffectInfo) = Unit
+
     override fun setAudioSessionId(audioSessionId: Int) = Unit
 
     override fun setAudioAttributes(audioAttributes: AudioAttributes) {
@@ -367,6 +358,7 @@ internal class BitPerfectAudioSink(
     override fun getAudioAttributes(): AudioAttributes = audioAttributes
 
     override fun enableTunnelingV21() = Unit
+
     override fun disableTunneling() = Unit
 
     private fun open(input: Input) {
@@ -383,7 +375,7 @@ internal class BitPerfectAudioSink(
                 "Bit-perfect output unavailable: ${error.message}",
                 AudioTrack.STATE_UNINITIALIZED,
                 input.format,
-                /* isRecoverable = */ true,
+                true,
                 error,
             )
         }
@@ -409,7 +401,9 @@ internal class BitPerfectAudioSink(
         output.clear().limit(0)
         recent = if (opened.driver.releasesWhenIdle) {
             // Twice what the device buffers: [suspend] needs everything it has not played yet.
-            val bytes = (opened.bufferSizeFrames * 2).coerceAtMost(Int.MAX_VALUE.toLong() / outputFrameBytes).toInt() * outputFrameBytes
+            val bytes =
+                (opened.bufferSizeFrames * 2).coerceAtMost(Int.MAX_VALUE.toLong() / outputFrameBytes).toInt() *
+                    outputFrameBytes
             recent?.takeIf { it.capacity == bytes } ?: RecentBytes(bytes)
         } else {
             null
@@ -451,12 +445,8 @@ internal class BitPerfectAudioSink(
     }
 
     /**
-     * Hands the device back during a long pause: a USB DAC returns to
-     * Android's driver and can power down, the native worker stops waking,
-     * and an exclusive AAudio stream is closed. [current], the converter and
-     * the clock stay as they are. What the device had accepted but not
-     * played is copied out of [recent], so [resume] can give it to the
-     * reopened device before anything new.
+     * Hands the device back during a long pause, so a USB DAC can power down. What it had accepted but
+     * not played is copied out of [recent] for [resume].
      */
     private fun suspend() {
         val active = transport ?: return
@@ -474,7 +464,10 @@ internal class BitPerfectAudioSink(
         resumeTail = tail.takeIf { it.hasRemaining() }
         suspendedWire = Wire(active)
         suspended = true
-        Log.i(TAG, "Released ${active.driver.label} after a long pause, keeping ${tail.remaining() / outputFrameBytes} frames")
+        Log.i(
+            TAG,
+            "Released ${active.driver.label} after a long pause, keeping ${tail.remaining() / outputFrameBytes} frames",
+        )
         runCatching { active.release() }
         outputs.release(this)
         outputs.publishIdle()
@@ -660,7 +653,7 @@ internal class BitPerfectAudioSink(
         return AudioSink.WriteException(
             AudioTrack.ERROR_DEAD_OBJECT,
             current?.format ?: configured?.format ?: Format.Builder().build(),
-            /* isRecoverable = */ true,
+            true,
         )
     }
 
@@ -671,6 +664,7 @@ internal class BitPerfectAudioSink(
 
         /** A pause this long releases a direct USB or AAudio exclusive device. */
         const val IDLE_RELEASE_MS = 30_000L
+
         /** So the timer lands just past [IDLE_RELEASE_MS], not a hair short of it. */
         private const val IDLE_CHECK_SLACK_MS = 250L
         private const val NOT_PAUSED = -1L
@@ -694,18 +688,18 @@ internal class RecentBytes(val capacity: Int) {
     fun record(source: ByteBuffer, from: Int, count: Int) {
         if (capacity == 0) return
         var left = minOf(count, capacity)
-        var at = from + count - left
+        var index = from + count - left
         size = minOf(capacity, size + left)
         val view = source.duplicate()
         while (left > 0) {
-            val n = minOf(left, capacity - end)
-            view.limit(at + n)
-            view.position(at)
+            val chunk = minOf(left, capacity - end)
+            view.limit(index + chunk)
+            view.position(index)
             ring.position(end)
             ring.put(view)
-            end = (end + n) % capacity
-            at += n
-            left -= n
+            end = (end + chunk) % capacity
+            index += chunk
+            left -= chunk
         }
     }
 
@@ -713,16 +707,16 @@ internal class RecentBytes(val capacity: Int) {
     fun copyLast(count: Int, target: ByteBuffer) {
         require(count in 0..size) { "Only $size bytes recorded" }
         if (count == 0) return
-        var at = (end - count + capacity) % capacity
+        var index = (end - count + capacity) % capacity
         var left = count
         val view = ring.duplicate()
         while (left > 0) {
-            val n = minOf(left, capacity - at)
-            view.limit(at + n)
-            view.position(at)
+            val chunk = minOf(left, capacity - index)
+            view.limit(index + chunk)
+            view.position(index)
             target.put(view)
-            at = (at + n) % capacity
-            left -= n
+            index = (index + chunk) % capacity
+            left -= chunk
         }
     }
 }

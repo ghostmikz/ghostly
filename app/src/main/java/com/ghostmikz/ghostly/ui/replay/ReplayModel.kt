@@ -1,8 +1,4 @@
-/*
- * Ported from BitChord's ReplayModel (https://github.com/kushagrasinghx/BitChord, GPLv3).
- * Same wording and the same numbers; artwork is a local cover reference instead of a URL,
- * and BitChord's string resources are written out in English here.
- */
+/* Ported from BitChord's ReplayModel (https://github.com/kushagrasinghx/BitChord, GPLv3). */
 package com.ghostmikz.ghostly.ui.replay
 
 import android.content.Context
@@ -17,41 +13,27 @@ import com.ghostmikz.ghostly.data.stats.ListeningStats
 import com.ghostmikz.ghostly.data.stats.ReplayPeriod
 import com.ghostmikz.ghostly.data.stats.ReplaySummary
 import com.ghostmikz.ghostly.data.stats.artRef
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
- * The Replay's state: which stretch of listening is being shown, and the
- * numbers for it.
- *
- * Only alive while the page is: the summary is a merge of a few files and is
- * cheap to make. The *period* does survive, because it is a choice rather than
- * a result.
+ * The Replay's state: the period being shown, and the numbers for it. Only the period survives
+ * leaving the page.
  */
 class ReplayState(
     val period: ReplayPeriod,
     val summary: ReplaySummary?,
     val loading: Boolean,
-    /**
-     * `MM/YY` of the first month this device recorded anything, for the card.
-     *
-     * Deliberately all-time rather than the open period's own first month: a
-     * card that says "member since" has to mean since you started, and reading
-     * it off the period would have it announce a new membership every time the
-     * chips were switched to This month.
-     */
+    /** `MM/YY` of the first month this phone recorded anything, whatever period is shown. */
     val memberSince: String?,
 )
 
 /**
- * @param active whether the Replay is open in any of its forms — the Library
- *   cards, the page, the stories, the share sheet. The state is hoisted to the
- *   app so all of them read one set of numbers, and this is what stops that
- *   hoisting from costing a file merge for a page that is not on screen. It also
- *   means reopening Replay re-reads: whatever has been played since is on it.
+ * @param active whether the Replay is open in any of its forms. Stops the hoisted state from
+ * merging files for a page that isn't on screen, and makes reopening it re-read.
  */
 @Composable
 fun rememberReplayState(active: Boolean): Pair<ReplayState, (ReplayPeriod) -> Unit> {
@@ -62,7 +44,7 @@ fun rememberReplayState(active: Boolean): Pair<ReplayState, (ReplayPeriod) -> Un
 
     LaunchedEffect(active) {
         if (!active) return@LaunchedEffect
-        // A directory listing, so off the composition's thread.
+        // Lists a directory, so not on the composition's thread.
         memberSince = withContext(Dispatchers.IO) {
             ListeningStats.months().firstOrNull()?.let {
                 "%02d/%02d".format(Locale.ROOT, it.monthValue, it.year % 100)
@@ -71,9 +53,7 @@ fun rememberReplayState(active: Boolean): Pair<ReplayState, (ReplayPeriod) -> Un
     }
     LaunchedEffect(period, active) {
         if (!active) return@LaunchedEffect
-        // Only the first read shows a spinner. Switching period must not blank
-        // the charts for the beat it takes to merge the files — that reads as
-        // the page breaking rather than as it answering a different question.
+        // Only the first read shows a spinner: switching period must not blank the charts.
         loading = summary == null
         summary = ListeningStats.summary(period)
         loading = false
@@ -83,19 +63,14 @@ fun rememberReplayState(active: Boolean): Pair<ReplayState, (ReplayPeriod) -> Un
 }
 
 /**
- * One run of a card's headline, and whether it is the emphasised part.
- *
- * The sentence lives here rather than in the story that draws it because it is
- * drawn twice — once on screen and once into the picture the share button
- * produces — and a card that says something different in the version people
- * send is worse than no picture at all.
+ * One run of a card's headline, and whether it is emphasised. Shared by the card on screen and the
+ * picture that is shared.
  */
 data class HeadlineRun(val text: String, val bold: Boolean)
 
 private fun runs(vararg parts: Pair<String, Boolean>): List<HeadlineRun> =
     parts.map { HeadlineRun(it.first, it.second) }
 
-/** The sentence at the top of [page]. */
 fun ReplaySummary.storyHeadline(page: ReplayStoryPage): List<HeadlineRun> = when (page) {
     ReplayStoryPage.INTRO -> runs(
         "Your" to false,
@@ -104,13 +79,20 @@ fun ReplaySummary.storyHeadline(page: ReplayStoryPage): List<HeadlineRun> = when
         " " to false,
         "is ready." to false,
     )
+
     ReplayStoryPage.MINUTES -> runs(
         "You spent" to false,
         " " to false,
-        replayCount(formatMinutes(totalMs).replace(",", "").toIntOrNull() ?: 0, ReplayNoun.MINUTE, formatMinutes(totalMs)) to true,
+        replayCount(
+            formatMinutes(totalMs).replace(",", "").toIntOrNull() ?: 0,
+            ReplayNoun.MINUTE,
+            formatMinutes(totalMs),
+        ) to
+            true,
         " " to false,
         "with music." to false,
     )
+
     ReplayStoryPage.SONGS -> runs(
         "In total," to false,
         " " to false,
@@ -118,6 +100,7 @@ fun ReplaySummary.storyHeadline(page: ReplayStoryPage): List<HeadlineRun> = when
         " " to false,
         (if (period == ReplayPeriod.THIS_WEEK) "filled your week." else "filled your month.") to false,
     )
+
     ReplayStoryPage.ARTISTS -> runs(
         (if (period == ReplayPeriod.THIS_WEEK) "This week," else "All month,") to false,
         " " to false,
@@ -125,6 +108,7 @@ fun ReplaySummary.storyHeadline(page: ReplayStoryPage): List<HeadlineRun> = when
         " " to false,
         "kept coming back." to false,
     )
+
     ReplayStoryPage.ALBUMS -> runs(
         "This time," to false,
         " " to false,
@@ -132,6 +116,7 @@ fun ReplaySummary.storyHeadline(page: ReplayStoryPage): List<HeadlineRun> = when
         " " to false,
         "held your attention." to false,
     )
+
     ReplayStoryPage.GENRES -> runs(
         "Together," to false,
         " " to false,
@@ -139,6 +124,7 @@ fun ReplaySummary.storyHeadline(page: ReplayStoryPage): List<HeadlineRun> = when
         " " to false,
         "shaped your sound." to false,
     )
+
     ReplayStoryPage.HABITS -> runs(
         "You explored" to false,
         " " to false,
@@ -149,6 +135,7 @@ fun ReplaySummary.storyHeadline(page: ReplayStoryPage): List<HeadlineRun> = when
         replayCount(distinctArtists, ReplayNoun.ARTIST) to true,
         "." to false,
     )
+
     ReplayStoryPage.SUMMARY -> runs(
         "Your" to false,
         " " to false,
@@ -164,7 +151,7 @@ fun ReplayPeriod.localizedChip(): String = when (this) {
     ReplayPeriod.ALL_TIME -> "All time"
 }
 
-/** The period picker's short name for each stretch — see `PeriodPicker`. */
+/** The period picker's short name. */
 fun ReplayPeriod.localizedTab(): String = when (this) {
     ReplayPeriod.THIS_WEEK -> "Weekly"
     ReplayPeriod.THIS_MONTH -> "Monthly"
@@ -174,19 +161,19 @@ fun ReplayPeriod.localizedTab(): String = when (this) {
 
 fun ReplaySummary.localizedLabel(): String = when (period) {
     ReplayPeriod.THIS_WEEK -> "This week"
+
     ReplayPeriod.THIS_MONTH -> DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
         .format(LocalDate.now())
         .replaceFirstChar { it.titlecase(Locale.getDefault()) }
+
     ReplayPeriod.THIS_YEAR -> LocalDate.now().year.toString()
+
     ReplayPeriod.ALL_TIME -> "All time"
 }
 
 /**
- * Which cover a card is washed in.
- *
- * The three cards that are *about* something take that thing's artwork. The rest
- * walk a pool of everything on the Replay, so a run of eight cards is lit by
- * eight different records rather than by the top song eight times.
+ * The cover a card takes its colours from. Cards about something use that thing's artwork; the rest
+ * walk a pool, so they don't all look alike.
  */
 fun ReplaySummary.storyArtwork(page: ReplayStoryPage): String? {
     val pool = (
@@ -206,18 +193,8 @@ fun ReplaySummary.storyArtwork(page: ReplayStoryPage): String? {
 }
 
 /**
- * How far a card's colours are turned around the colour wheel.
- *
- * The mesh is sampled from artwork, and a Replay is frequently four covers by
- * two artists with the same art direction — which is a run of eight cards in one
- * shade of blue. Rotating the hue per card is what makes the story *look* like a
- * story: every one arrives a different colour, and because only the hue moves,
- * the saturation and lightness are untouched, so no card comes out muddy or
- * blown out.
- *
- * The steps are irregular rather than an even eighth of the wheel: an even walk
- * reads as a colour-picker demo, and the gaps here keep neighbours far enough
- * apart to be obviously different without the run looking mechanical.
+ * How far a card's colours are turned around the wheel, so a run of similar covers doesn't give
+ * eight cards in one shade. The steps are irregular so neighbours are clearly different.
  */
 fun storyHue(page: ReplayStoryPage): Float = when (page) {
     ReplayStoryPage.INTRO -> 0f
@@ -230,18 +207,23 @@ fun storyHue(page: ReplayStoryPage): Float = when (page) {
     ReplayStoryPage.SUMMARY -> 325f
 }
 
-/** Which page of the story view something opens onto. */
 enum class ReplayStoryPage {
-    INTRO, MINUTES, ARTISTS, SONGS, ALBUMS, GENRES, HABITS, SUMMARY;
+    INTRO,
+    MINUTES,
+    ARTISTS,
+    SONGS,
+    ALBUMS,
+    GENRES,
+    HABITS,
+    SUMMARY,
+    ;
 
     companion object {
         val ordered: List<ReplayStoryPage> = entries
     }
 }
 
-// ── Formatting ──────────────────────────────────────────────────────────────
-
-/** The nouns Replay counts, with their singular and plural (BitChord's plurals). */
+/** The nouns Replay counts. */
 enum class ReplayNoun(val one: String, val other: String) {
     MINUTE("minute", "minutes"),
     ARTIST("artist", "artists"),
@@ -249,17 +231,11 @@ enum class ReplayNoun(val one: String, val other: String) {
     SONG("song", "songs"),
 }
 
-/** "1 play", "1,284 plays". [shown] is the figure as written, when it is already formatted. */
+/** "1 play", "1,284 plays". [shown] is the figure, when it is already formatted. */
 fun replayCount(count: Int, noun: ReplayNoun, shown: String = grouped(count.toLong())): String =
     "$shown ${if (count == 1) noun.one else noun.other}"
 
-/**
- * Listening time, in the largest unit that still says something.
- *
- * Minutes up to an hour, then hours and minutes up to a day's worth: "1,284
- * minutes" is a number people read as a number, and "21h 24m" is one they read
- * as an amount. Past a day it is grouped minutes again.
- */
+/** Minutes up to an hour, then hours and minutes up to a day, then grouped minutes again. */
 fun formatListening(ms: Long): String {
     val minutes = ms / 60_000
     return when {
@@ -269,12 +245,12 @@ fun formatListening(ms: Long): String {
     }
 }
 
-/** The headline figure on the minutes card: always minutes, always grouped. */
+/** Always minutes, always grouped. */
 fun formatMinutes(ms: Long): String = grouped(ms / 60_000)
 
 fun grouped(value: Long): String = String.format(Locale.US, "%,d", value)
 
-/** "3 PM", "midnight" — an hour of the day said the way anyone would say it. */
+/** "3 PM", "midnight". */
 fun formatHour(hour: Int): String = when (hour) {
     0 -> "midnight"
     12 -> "midday"
@@ -289,89 +265,68 @@ fun formatDay(context: Context, iso: String): String = runCatching {
     )
 }.getOrDefault(iso)
 
-// ── Rows and cards ──────────────────────────────────────────────────────────
-
-/**
- * One line of one chart, with the four categories flattened onto a common
- * shape.
- *
- * Songs, artists, albums and genres are unlike enough in the data layer to be
- * kept apart there and alike enough on screen to be drawn once. [rank] is
- * carried on the row rather than derived from its index because the same row is
- * drawn in three places — the page, a story, the shared poster — and only one of
- * them has an index to hand.
- */
+/** One line of one chart. [rank] is carried on the row because not every place that draws it has an index. */
 data class ReplayRow(
     val key: String,
     val rank: Int,
     val title: String,
     val subtitle: String?,
-    /** A local cover reference, see [artRef]. */
+    /** A local cover reference; see [artRef]. */
     val artwork: String?,
     val ms: Long,
     val plays: Int,
 )
 
-fun ReplaySummary.songRows(limit: Int): List<ReplayRow> =
-    songs.take(limit).mapIndexed { index, entry ->
-        ReplayRow(
-            key = entry.song.id.toString(),
-            rank = index + 1,
-            title = entry.song.title,
-            subtitle = entry.song.artist.takeIf { it.isNotBlank() },
-            artwork = artRef(entry.song),
-            ms = entry.ms,
-            plays = entry.plays,
-        )
-    }
+fun ReplaySummary.songRows(limit: Int): List<ReplayRow> = songs.take(limit).mapIndexed { index, entry ->
+    ReplayRow(
+        key = entry.song.id.toString(),
+        rank = index + 1,
+        title = entry.song.title,
+        subtitle = entry.song.artist.takeIf { it.isNotBlank() },
+        artwork = artRef(entry.song),
+        ms = entry.ms,
+        plays = entry.plays,
+    )
+}
 
-fun ReplaySummary.artistRows(limit: Int): List<ReplayRow> =
-    artists.take(limit).mapIndexed { index, entry ->
-        ReplayRow(
-            key = entry.title,
-            rank = index + 1,
-            title = entry.title,
-            subtitle = null,
-            artwork = entry.artwork,
-            ms = entry.ms,
-            plays = entry.plays,
-        )
-    }
+fun ReplaySummary.artistRows(limit: Int): List<ReplayRow> = artists.take(limit).mapIndexed { index, entry ->
+    ReplayRow(
+        key = entry.title,
+        rank = index + 1,
+        title = entry.title,
+        subtitle = null,
+        artwork = entry.artwork,
+        ms = entry.ms,
+        plays = entry.plays,
+    )
+}
 
-fun ReplaySummary.albumRows(limit: Int): List<ReplayRow> =
-    albums.take(limit).mapIndexed { index, entry ->
-        ReplayRow(
-            key = entry.title + "|" + entry.subtitle.orEmpty(),
-            rank = index + 1,
-            title = entry.title,
-            subtitle = entry.subtitle,
-            artwork = entry.artwork,
-            ms = entry.ms,
-            plays = entry.plays,
-        )
-    }
+fun ReplaySummary.albumRows(limit: Int): List<ReplayRow> = albums.take(limit).mapIndexed { index, entry ->
+    ReplayRow(
+        key = entry.title + "|" + entry.subtitle.orEmpty(),
+        rank = index + 1,
+        title = entry.title,
+        subtitle = entry.subtitle,
+        artwork = entry.artwork,
+        ms = entry.ms,
+        plays = entry.plays,
+    )
+}
 
-/**
- * Genres, with the artwork deliberately dropped.
- *
- * The cover of whichever track happened to lead the genre is not a picture of
- * the genre, and putting it there makes a row of five look like five albums
- * mislabelled. [InitialTile] stands in instead.
- */
-fun ReplaySummary.genreRows(limit: Int): List<ReplayRow> =
-    genres.take(limit).mapIndexed { index, entry ->
-        ReplayRow(
-            key = entry.title,
-            rank = index + 1,
-            title = entry.title,
-            subtitle = null,
-            artwork = null,
-            ms = entry.ms,
-            plays = entry.plays,
-        )
-    }
+/** No artwork: the cover of a genre's top track would make the row look like an album. */
+fun ReplaySummary.genreRows(limit: Int): List<ReplayRow> = genres.take(limit).mapIndexed { index, entry ->
+    ReplayRow(
+        key = entry.title,
+        rank = index + 1,
+        title = entry.title,
+        subtitle = null,
+        artwork = null,
+        ms = entry.ms,
+        plays = entry.plays,
+    )
+}
 
-/** One of the Replay headline cards shown on Library and inside Replay. */
+/** One of the Replay's headline cards. */
 data class ReplayHeroCard(
     val label: String,
     val value: String,
@@ -380,15 +335,7 @@ data class ReplayHeroCard(
     val page: ReplayStoryPage,
 )
 
-/**
- * The four headline facts, in their Library navigation order: overview, songs,
- * artists and albums.
- *
- * Minutes leads because it is the one figure that needs no context to mean
- * something. A category with nothing in it is left out rather than shown empty:
- * a Replay of loose singles has no album chart, and a card reading "—" is worse
- * than three cards.
- */
+/** The headline cards: overview, songs, artists and albums. A category with nothing in it is left out. */
 fun ReplaySummary.cards(): List<ReplayHeroCard> = buildList {
     add(
         ReplayHeroCard(
@@ -434,8 +381,8 @@ fun ReplaySummary.cards(): List<ReplayHeroCard> = buildList {
     }
 }
 
-/** Whose card it is: the Last.fm account when signed in, as BitChord uses the signed-in account. */
+/** The Last.fm account when signed in. */
 fun replayHolder(lastfmUser: String): String = lastfmUser.ifBlank { DEFAULT_REPLAY_HOLDER }
 
-/** Whose card it is when there is no signed-in account to name. */
+/** When there is no signed-in account to name. */
 const val DEFAULT_REPLAY_HOLDER = "Ghostly listener"

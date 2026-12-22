@@ -1,9 +1,7 @@
 /*
- * The Vinyl and Poster player skins, after ReChord (https://github.com/dabestakoh/ReChord,
- * GPLv3), AlternateNowPlaying.kt, which credits Mochy Music
- * (https://github.com/realidkroo/Mochy-Music, GPLv3) for both. Ghostly keeps its own
- * player around them: these stand where the cover does, and the title, transport and
- * bottom row stay as they are.
+ * The Vinyl and Poster player skins, after ReChord (https://github.com/dabestakoh/ReChord, GPLv3),
+ * AlternateNowPlaying.kt, which credits Mochy Music (https://github.com/realidkroo/Mochy-Music,
+ * GPLv3) for both.
  */
 package com.ghostmikz.ghostly.ui.skins
 
@@ -43,7 +41,7 @@ import com.ghostmikz.ghostly.ui.lyrics.rememberLyricClock
 import com.ghostmikz.ghostly.ui.lyrics.rememberLyricPlayhead
 import kotlin.math.min
 
-/** Where the song is, for the record's arm and the poster's rim: shown as a fraction, set by a drag. */
+/** The song's position as a fraction, which a drag can set. */
 class SkinSeek(
     val shown: () -> Float,
     val durationMs: Long,
@@ -52,16 +50,19 @@ class SkinSeek(
     val onCancel: () -> Unit,
 )
 
-/** The cover as a Compose image, made once per bitmap. */
 @Composable
 private fun rememberImage(art: Bitmap?): ImageBitmap? = remember(art) { art?.asImageBitmap() }
 
-/**
- * The Vinyl skin: the cover pressed into a spinning record, with a tonearm that
- * rides the grooves as the song plays and can be dragged to seek.
- */
+/** A spinning record with a tonearm that follows the song and can be dragged to seek. */
 @Composable
-fun VinylStage(art: Bitmap?, accent: Color, isPlaying: Boolean, trackKey: String, seek: SkinSeek, modifier: Modifier = Modifier) {
+fun VinylStage(
+    art: Bitmap?,
+    accent: Color,
+    isPlaying: Boolean,
+    trackKey: String,
+    seek: SkinSeek,
+    modifier: Modifier = Modifier,
+) {
     val colorMode by Prefs.vinylColor.state.collectAsState()
     val finish by Prefs.vinylFinish.state.collectAsState()
     val image = rememberImage(art)
@@ -79,11 +80,7 @@ fun VinylStage(art: Bitmap?, accent: Color, isPlaying: Boolean, trackKey: String
     )
 }
 
-/**
- * The Poster skin: the cover big and cut along a curve, the seek bar riding that
- * curve with the visualizer's bars standing off it, and under it the sung line in
- * big type, lit word by word.
- */
+/** The cover cut along a curve that doubles as the seek bar, with the sung line in big type below. */
 @Composable
 fun PosterStage(
     art: Bitmap?,
@@ -132,10 +129,7 @@ fun PosterStage(
     }
 }
 
-/**
- * ReChord's PosterLyricSpotlight, cut down: the sung line as the poster's big type
- * when the lyrics are timed, and the song's title in the same type when they are not.
- */
+/** The sung line when the lyrics are timed, and the song's title when they are not. */
 @Composable
 private fun PosterLyrics(
     lines: List<LyricLine>,
@@ -156,23 +150,36 @@ private fun PosterLyrics(
     val ink = lerp(accent, Color.White, 0.66f)
     val fontFamily = MaterialTheme.typography.headlineLarge.fontFamily
     BoxWithConstraints(modifier.onTap(onOpenLyrics)) {
-        val baseSize = minOf((maxWidth.value * 0.12f).coerceIn(30f, 56f), (maxHeight.value * 0.42f).coerceAtLeast(22f)).sp
+        val baseSize =
+            minOf((maxWidth.value * 0.12f).coerceIn(30f, 56f), (maxHeight.value * 0.42f).coerceAtLeast(22f)).sp
         if (timed) {
-            PosterExpressiveLyrics(entries, clock, ink, fontFamily, baseSize, reduceMotion, reduceBlur, Modifier.fillMaxSize())
+            PosterExpressiveLyrics(
+                entries,
+                clock,
+                ink,
+                fontFamily,
+                baseSize,
+                reduceMotion,
+                reduceBlur,
+                Modifier.fillMaxSize(),
+            )
         } else {
             PosterExpressiveTitle(
-                text = title, baseSize = baseSize, color = ink, fontFamily = fontFamily,
-                reduceMotion = reduceMotion, modifier = Modifier.fillMaxSize(),
+                text = title,
+                baseSize = baseSize,
+                color = ink,
+                fontFamily = fontFamily,
+                reduceMotion = reduceMotion,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
 }
 
-/** A tap anywhere on the lyrics opens the full lyrics, with no ripple over the big type. */
-private fun Modifier.onTap(onClick: () -> Unit): Modifier =
-    pointerInput(onClick) { detectTapGestures { onClick() } }
+/** Opens the full lyrics, with no ripple over the big type. */
+private fun Modifier.onTap(onClick: () -> Unit): Modifier = pointerInput(onClick) { detectTapGestures { onClick() } }
 
-/** The poster rim's bars: the player's own spectrum, 24 bands, eased like the bottom visualizer. */
+/** The player's own spectrum, eased like the bottom visualizer. */
 private class RimLevels {
     val values = FloatArray(RIM_BANDS)
     val tick = mutableLongStateOf(0L)
@@ -207,10 +214,10 @@ private fun rememberRimLevels(active: Boolean, isPlaying: Boolean): RimLevels {
             if (heard) analyzer.levels(target) else target.fill(0f)
             var moving = false
             val shown = levels.values
-            for (b in 0 until RIM_BANDS) {
-                val rate = if (target[b] > shown[b]) 28f else 11f
-                shown[b] += (target[b] - shown[b]) * min(1f, dt * rate)
-                if (shown[b] < 0.003f) shown[b] = 0f else moving = true
+            for (band in 0 until RIM_BANDS) {
+                val rate = if (target[band] > shown[band]) 28f else 11f
+                shown[band] += (target[band] - shown[band]) * min(1f, dt * rate)
+                if (shown[band] < 0.003f) shown[band] = 0f else moving = true
             }
             levels.tick.longValue = now
             if (!isPlaying && !moving) break

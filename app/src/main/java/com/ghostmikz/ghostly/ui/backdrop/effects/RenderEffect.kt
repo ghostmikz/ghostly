@@ -12,12 +12,12 @@ package com.ghostmikz.ghostly.ui.backdrop.effects
 import androidx.compose.ui.graphics.RenderEffect
 import com.ghostmikz.ghostly.ui.backdrop.BackdropEffectScope
 import com.ghostmikz.ghostly.ui.backdrop.RuntimeShader
-import com.ghostmikz.ghostly.ui.backdrop.internal.RuntimeShaderEffect
 import com.ghostmikz.ghostly.ui.backdrop.internal.chain
+import com.ghostmikz.ghostly.ui.backdrop.internal.runtimeShaderEffect
 import com.ghostmikz.ghostly.ui.backdrop.isRenderEffectSupported
 import com.ghostmikz.ghostly.ui.backdrop.isRuntimeShaderSupported
-import org.intellij.lang.annotations.Language
 import kotlin.contracts.ExperimentalContracts
+import org.intellij.lang.annotations.Language
 
 fun BackdropEffectScope.effect(effect: RenderEffect) {
     if (!isRenderEffectSupported()) return
@@ -30,14 +30,14 @@ fun BackdropEffectScope.runtimeShaderEffect(
     key: String,
     @Language("AGSL") shaderString: String,
     uniformShaderName: String,
-    block: RuntimeShader.() -> Unit
+    block: RuntimeShader.() -> Unit,
 ) {
     if (!isRuntimeShaderSupported()) return
 
     val effect =
-        RuntimeShaderEffect(
+        runtimeShaderEffect(
             runtimeShader = obtainRuntimeShader(key, shaderString).apply(block),
-            uniformShaderName = uniformShaderName
+            uniformShaderName = uniformShaderName,
         )
     renderEffect = renderEffect.chain(effect)
 }

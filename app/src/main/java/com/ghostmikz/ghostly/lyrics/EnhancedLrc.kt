@@ -1,22 +1,15 @@
 package com.ghostmikz.ghostly.lyrics
 
 /**
- * Enhanced ("A2") LRC — a normal LRC line with a stamp in front of each word:
- *
- * ```
- * [00:27.39]<00:27.39>I <00:27.54>been <00:27.74>tryna <00:28.07>call
- * ```
- *
- * This is what Musixmatch's rich sync becomes, and it is what SimpMusic
- * serves. Only starts are written down, so each word runs until the next one
- * begins, and the last word of a line until the next line does.
+ * Enhanced ("A2") LRC, with a stamp in front of each word: `[00:27.39]<00:27.39>I <00:27.54>been`.
+ * Only starts are written down, so each word runs until the next one begins.
  */
 object EnhancedLrc {
 
     private val LINE = Regex("""^\[(\d{1,3}):(\d{2})[.:](\d{2,3})](.*)$""")
     private val WORD = Regex("""<(\d{1,3}):(\d{2})[.:](\d{2,3})>([^<]*)""")
 
-    /** Empty when [lrc] carries no word stamps — the caller can then fall back. */
+    /** Empty when [lrc] carries no word stamps. */
     fun parse(lrc: String): List<LyricLine> {
         val rows = lrc.lineSequence()
             .mapNotNull { line -> LINE.matchEntire(line.trim()) }
@@ -29,8 +22,6 @@ object EnhancedLrc {
             }
             .sortedBy { it.timeMs }
             .toList()
-        // Nothing word-stamped in here: this is an ordinary LRC file and the
-        // caller is better served parsing it as one.
         if (rows.none { it.words.isNotEmpty() }) return emptyList()
 
         return rows.mapIndexedNotNull { index, row ->
@@ -38,14 +29,11 @@ object EnhancedLrc {
                 val text = decodeEntities(row.plain)
                 return@mapIndexedNotNull if (text.isEmpty()) null else LyricLine(row.timeMs, text)
             }
-            // A word runs until the next one starts; the last runs until the
-            // next line does. Without a next line — the closing word of the
-            // song — give it a beat rather than zero, or its sweep never runs.
+            // The song's last word has no next line to end it, so give it a beat, or its sweep never runs.
             val lineEnd = rows.getOrNull(index + 1)?.timeMs
                 ?: (stamp(row.words.last()) + TAIL_MS)
 
-            // Kept as written, spacing and all: a run with no space after it
-            // is a syllable of a word that carries on into the next one.
+            // Spacing is kept: a run with no space after it is a syllable of a word that carries on.
             val runs = row.words.mapIndexed { i, match ->
                 val wordStart = stamp(match)
                 val wordEnd = row.words.getOrNull(i + 1)?.let { stamp(it) } ?: lineEnd
@@ -72,11 +60,7 @@ object EnhancedLrc {
         return minutes.toLong() * 60_000 + seconds.toLong() * 1_000 + fractionMs
     }
 
-    /**
-     * SimpMusic serves its rich sync HTML-escaped, so an apostrophe arrives as
-     * `&#x27;` and would be sung literally. Metrolist shipped that bug; this
-     * is the fix.
-     */
+    /** Some rich-sync files are HTML-escaped, so an apostrophe arrives as `&#x27;`. */
     fun decodeEntities(text: String): String {
         if ('&' !in text) return text
         return text

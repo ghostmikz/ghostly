@@ -10,6 +10,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,24 +26,27 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlinx.coroutines.delay
 
 internal val POSTER_SEEK_FOOTER = 38.dp
 private const val POSTER_START_PEEK_MS = 3_000L
@@ -97,9 +101,8 @@ private fun rememberPosterRimExpand(
 }
 
 /**
- * Pre-computed `(x, y, nx, ny)` anchors for every curved rim visualizer bar,
- * built once per size inside `drawWithCache` so per-frame drawing makes zero
- * native `PathMeasure` JNI calls and zero allocations.
+ * `(x, y, nx, ny)` for every bar along the curved rim, computed once per size so drawing makes no
+ * PathMeasure calls or allocations.
  */
 private class RimBarAnchors(val count: Int, val data: FloatArray)
 
@@ -111,18 +114,18 @@ private fun buildRimBarAnchors(measure: PathMeasure, count: Int, outwardSign: Fl
     val data = FloatArray(count * 4)
     for (i in 0 until count) {
         val dist = pad + span * (i + 0.5f) / count
-        val pt = measure.getPosition(dist)
+        val point = measure.getPosition(dist)
         val tan = measure.getTangent(dist)
         val base = i * 4
-        data[base] = pt.x
-        data[base + 1] = pt.y
+        data[base] = point.x
+        data[base + 1] = point.y
         data[base + 2] = -tan.y * outwardSign
         data[base + 3] = tan.x * outwardSign
     }
     return RimBarAnchors(count, data)
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCurvedRimVisualizer(
+private fun DrawScope.drawCurvedRimVisualizer(
     anchors: RimBarAnchors?,
     levels: FloatArray,
     color: Color,
@@ -163,11 +166,18 @@ private fun posterRimPoint(size: Size, fraction: Float, curveHeight: Float) =
 private fun Path.addPosterMask(bounds: Size, footer: Float, fraction: Float, referenceHeight: Float? = null) {
     val size = Size(bounds.width, (bounds.height - footer).coerceAtLeast(1f))
     val curveHeight = (referenceHeight ?: size.height).coerceAtMost(size.height)
+
     fun y(target: Float) = bounds.height + (target - bounds.height) * fraction
     val left = y(posterRimPoint(size, 0f, curveHeight).y)
     moveTo(0f, left)
-    cubicTo(size.width / 3f, left, size.width * 2f / 3f, y(size.height * 0.95f - curveHeight * 0.11f),
-        size.width, y(posterRimPoint(size, 1f, curveHeight).y))
+    cubicTo(
+        size.width / 3f,
+        left,
+        size.width * 2f / 3f,
+        y(size.height * 0.95f - curveHeight * 0.11f),
+        size.width,
+        y(posterRimPoint(size, 1f, curveHeight).y),
+    )
     lineTo(size.width, 0f)
     lineTo(0f, 0f)
     close()
@@ -193,8 +203,10 @@ private class PosterArc(size: Size, inward: Float, horizontalInset: Float, curve
         for (i in 1 until points.size) {
             val delta = position - points[i - 1]
             val edge = points[i] - points[i - 1]
-            val t = ((delta.x * edge.x + delta.y * edge.y) /
-                (edge.x * edge.x + edge.y * edge.y).coerceAtLeast(1f)).coerceIn(0f, 1f)
+            val t = (
+                (delta.x * edge.x + delta.y * edge.y) /
+                    (edge.x * edge.x + edge.y * edge.y).coerceAtLeast(1f)
+                ).coerceIn(0f, 1f)
             val miss = (delta - edge * t).getDistanceSquared()
             if (miss < best) {
                 best = miss
@@ -207,7 +219,7 @@ private class PosterArc(size: Size, inward: Float, horizontalInset: Float, curve
 
 @Composable
 internal fun PosterArtwork(
-    artwork: androidx.compose.ui.graphics.ImageBitmap?,
+    artwork: ImageBitmap?,
     accent: Color,
     shown: () -> Float,
     modifier: Modifier,
@@ -232,13 +244,17 @@ internal fun PosterArtwork(
     val timeStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
     val endpointLabel = if (durationMs > 0L) measurer.measure(formatTime(durationMs), timeStyle) else null
     var seeking by remember { mutableStateOf(false) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val density = LocalDensity.current
     val gap = with(density) { 9.dp.toPx() }
     val footer = with(density) { seekFooter.toPx() }
     val referenceHeight = with(density) { curveHeight?.toPx() }
+
     fun coverSize(size: Size) = Size(size.width, (size.height - footer).coerceAtLeast(1f))
+
     fun seekArc(size: Size): PosterArc {
-        val inset = if (endpointLabel == null) size.width * 0.047f else {
+        val inset = if (endpointLabel == null) {
+            size.width * 0.047f
+        } else {
             (endpointLabel.size.width + gap * 1.7f).coerceAtMost(size.width * 0.25f)
         }
         val cover = coverSize(size)
@@ -253,14 +269,17 @@ internal fun PosterArtwork(
     )
     SideEffect { onSeekExpand(expanded) }
     val mask = remember(footer, referenceHeight) {
-        androidx.compose.foundation.shape.GenericShape { bounds, _ -> addPosterMask(bounds, footer, 1f, referenceHeight) }
+        GenericShape { bounds, _ -> addPosterMask(bounds, footer, 1f, referenceHeight) }
     }
     Box(modifier.clipToBounds()) {
         Box(Modifier.fillMaxSize().clip(mask)) {
             if (coverLayers == null) LayoutArtwork(artwork, Modifier.fillMaxSize()) else coverLayers()
         }
         val rimGesture = Modifier.seekArtwork(
-            shown, onScrub, onFinish, onCancel,
+            shown,
+            onScrub,
+            onFinish,
+            onCancel,
             accepts = { size, down, tolerance, _ ->
                 seekArc(size).project(down).second <= tolerance * tolerance
             },
@@ -298,34 +317,36 @@ internal fun PosterArtwork(
                 },
             )
         }
-        Box(Modifier.fillMaxSize().then(rimGesture)
-            .artworkSeekControls(shown, durationMs, onScrub, onFinish).drawWithCache {
-            val arc = seekArc(size)
-            val measure = PathMeasure().apply { setPath(arc.path, false) }
-            val played = Path()
-            onDrawBehind {
-                val amount = expanded.coerceIn(0f, 1f)
-                val progress = shown().coerceIn(0f, 1f)
-                val width = (2.1f + 2.6f * amount).dp.toPx()
-                drawPath(arc.path, ink.copy(alpha = 0.59f), style = Stroke(width, cap = StrokeCap.Round))
-                played.reset()
-                if (measure.getSegment(0f, measure.length * progress, played, true)) {
-                    drawPath(played, ink, style = Stroke(width, cap = StrokeCap.Round))
-                }
-                if (endpointLabel != null && measure.length > 0f) {
-                    val elapsed = measurer.measure(formatTime((durationMs * progress).toLong()), timeStyle)
-                    for ((at, label) in listOf(0f to elapsed, measure.length to endpointLabel)) {
-                        val point = measure.getPosition(at)
-                        val tangent = measure.getTangent(at)
-                        val angle = (atan2(tangent.y, tangent.x) * 180f / PI).toFloat()
-                        val x = if (at == 0f) point.x - label.size.width - gap else point.x + gap
-                        val topLeft = Offset(x, point.y - label.size.height / 2f)
-                        rotate(angle, pivot = point) {
-                            drawText(label, color = timeColor, topLeft = topLeft)
+        Box(
+            Modifier.fillMaxSize().then(rimGesture)
+                .artworkSeekControls(shown, durationMs, onScrub, onFinish).drawWithCache {
+                    val arc = seekArc(size)
+                    val measure = PathMeasure().apply { setPath(arc.path, false) }
+                    val played = Path()
+                    onDrawBehind {
+                        val amount = expanded.coerceIn(0f, 1f)
+                        val progress = shown().coerceIn(0f, 1f)
+                        val width = (2.1f + 2.6f * amount).dp.toPx()
+                        drawPath(arc.path, ink.copy(alpha = 0.59f), style = Stroke(width, cap = StrokeCap.Round))
+                        played.reset()
+                        if (measure.getSegment(0f, measure.length * progress, played, true)) {
+                            drawPath(played, ink, style = Stroke(width, cap = StrokeCap.Round))
+                        }
+                        if (endpointLabel != null && measure.length > 0f) {
+                            val elapsed = measurer.measure(formatTime((durationMs * progress).toLong()), timeStyle)
+                            for ((at, label) in listOf(0f to elapsed, measure.length to endpointLabel)) {
+                                val point = measure.getPosition(at)
+                                val tangent = measure.getTangent(at)
+                                val angle = (atan2(tangent.y, tangent.x) * 180f / PI).toFloat()
+                                val x = if (at == 0f) point.x - label.size.width - gap else point.x + gap
+                                val topLeft = Offset(x, point.y - label.size.height / 2f)
+                                rotate(angle, pivot = point) {
+                                    drawText(label, color = timeColor, topLeft = topLeft)
+                                }
+                            }
                         }
                     }
-                }
-            }
-        })
+                },
+        )
     }
 }

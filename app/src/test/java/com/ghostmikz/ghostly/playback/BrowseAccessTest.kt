@@ -8,8 +8,13 @@ class BrowseAccessTest {
     private val own = "com.ghostmikz.ghostly"
     private val auto = "com.google.android.projection.gearhead"
 
-    private fun may(pkg: String, trusted: Boolean = false, verified: Boolean = true, genuine: Boolean = true, system: Boolean = false) =
-        BrowseAccess.decide(own, pkg, trusted, verified, systemApp = { system }, genuine = { genuine })
+    private fun may(
+        pkg: String,
+        trusted: Boolean = false,
+        verified: Boolean = true,
+        genuine: Boolean = true,
+        system: Boolean = false,
+    ) = BrowseAccess.decide(own, pkg, trusted, verified, systemApp = { system }, genuine = { genuine })
 
     @Test fun ghostlyItselfBrowses() = assertTrue(may(own))
 

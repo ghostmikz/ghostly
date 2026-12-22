@@ -10,8 +10,11 @@ class QueueShuffleTest {
 
     @Test fun startingOrderPutsChosenFirstThenUserQueue() {
         val items = listOf(
-            item("a", QueueTier.CONTEXT), item("b", QueueTier.CONTEXT), item("u", QueueTier.USER_QUEUE),
-            item("c", QueueTier.CONTEXT), item("d", QueueTier.CONTEXT),
+            item("a", QueueTier.CONTEXT),
+            item("b", QueueTier.CONTEXT),
+            item("u", QueueTier.USER_QUEUE),
+            item("c", QueueTier.CONTEXT),
+            item("d", QueueTier.CONTEXT),
         )
         val order = QueueShuffle.startingOrder(items, 3).map { it.mediaId }
         assertEquals("c", order[0])

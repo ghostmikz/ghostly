@@ -1,5 +1,4 @@
-// The live half of ReChord's Audio Pipeline (https://github.com/dabestakoh/ReChord,
-// GPLv3): what the decoder was given and what it handed on, for the track playing now.
+// Based on ReChord's Audio Pipeline (https://github.com/dabestakoh/ReChord, GPLv3).
 package com.ghostmikz.ghostly.playback
 
 import androidx.annotation.OptIn
@@ -13,10 +12,10 @@ import kotlinx.coroutines.flow.asStateFlow
 
 object PipelineStatus {
     data class Snapshot(
-        /** The song these facts are about; anything else on screen ignores them. */
+        /** Anything else on screen ignores these facts. */
         val mediaId: String? = null,
         val inputMime: String? = null,
-        /** Bits per sample in the file, known only for lossless formats. */
+        /** Known only for lossless formats. */
         val sourceBits: Int? = null,
         val sourceRateHz: Int? = null,
         val channels: Int? = null,
@@ -27,16 +26,17 @@ object PipelineStatus {
     )
 
     private val _songs = MutableStateFlow<Map<String, Snapshot>>(emptyMap())
-    /** By media id, the last few songs decoded: the playing one, and the next one gapless playback opened early. */
+
+    /** By media id: the playing song, and the next one gapless playback opened early. */
     val songs: StateFlow<Map<String, Snapshot>> = _songs.asStateFlow()
 
     internal fun update(mediaId: String, change: (Snapshot) -> Snapshot) {
         val before = _songs.value
         val next = change(before[mediaId] ?: Snapshot(mediaId = mediaId))
-        _songs.value = (before - mediaId).entries.toList().takeLast(KEEP - 1).associate { it.key to it.value } + (mediaId to next)
+        _songs.value =
+            (before - mediaId).entries.toList().takeLast(KEEP - 1).associate { it.key to it.value } + (mediaId to next)
     }
 
-    /** The file side of a new input format. */
     internal fun Snapshot.withInput(format: Format) = copy(
         inputMime = format.sampleMimeType,
         sourceBits = if (isLossless(format.sampleMimeType)) bitsOf(format.pcmEncoding) else null,
@@ -50,7 +50,7 @@ object PipelineStatus {
         mime == MimeTypes.AUDIO_FLAC || mime == MimeTypes.AUDIO_RAW || mime == MimeTypes.AUDIO_ALAC ||
             mime == MimeTypes.AUDIO_WAV
 
-    /** Bits a sample carries in [encoding], for both C.ENCODING_* and AudioFormat.ENCODING_*. */
+    /** Takes both C.ENCODING_* and AudioFormat.ENCODING_*. */
     @OptIn(UnstableApi::class)
     fun bitsOf(encoding: Int): Int? = when (encoding) {
         C.ENCODING_PCM_8BIT -> 8
@@ -61,7 +61,7 @@ object PipelineStatus {
         else -> null
     }
 
-    /** How many bits of a whole-number sample survive [encoding]: float keeps 24 exactly. */
+    /** Float keeps exactly 24 bits. */
     fun keptBits(encoding: Int): Int? = if (encoding == C.ENCODING_PCM_FLOAT) 24 else bitsOf(encoding)
 
     fun encodingLabel(encoding: Int?): String? = when (encoding) {

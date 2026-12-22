@@ -13,8 +13,10 @@
  */
 package com.ghostmikz.ghostly.ui
 
+import android.view.KeyEvent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -35,9 +37,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Icon
-import android.view.KeyEvent
 import androidx.compose.runtime.Composable
-import com.ghostmikz.ghostly.playback.bitperfect.DacVolume
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ghostmikz.ghostly.playback.bitperfect.DacVolume
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -66,21 +67,17 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 
 /**
- * What the volume keys tell [DacVolumeHud]. Kept apart from [DacVolume] so a
- * level change from anywhere else — the player's bar, the settings slider —
- * moves the level without announcing itself on screen.
+ * What the volume keys tell [DacVolumeHud]. Separate from [DacVolume], so level changes from
+ * elsewhere don't raise the HUD.
  */
 object VolumeHud {
-    /** [direction] of a key press, and whether the level was already at that end. */
+    /** [atLimit] is true when the level was already at that end. */
     data class Pulse(val direction: Int, val atLimit: Boolean)
 
     private val _pulses = MutableSharedFlow<Pulse>(extraBufferCapacity = 8)
     val pulses: SharedFlow<Pulse> = _pulses.asSharedFlow()
 
-    /**
-     * True while the full player is open: its own volume bar already shows
-     * the level, and two of them would be one too many.
-     */
+    /** True while the full player is open, which has its own volume bar. */
     @Volatile var suppressed = false
 
     fun pulse(direction: Int, atLimit: Boolean) {
@@ -89,13 +86,9 @@ object VolumeHud {
 }
 
 /**
- * Turns a volume key into a DAC volume step while direct USB output owns the
- * volume. Returns whether the key was taken.
- *
- * Every window that can hold focus has to ask this itself: a key goes to the
- * focused window, and one that lets it through hands it to the media session,
- * which now reports the DAC as a remote device — so Android answers with its
- * own remote-volume panel, the one with a cast icon, instead of this app's.
+ * Turns a volume key into a DAC volume step while direct USB owns the volume. Returns whether the
+ * key was taken. Every focusable window has to call this: an unhandled key goes to the media
+ * session, and Android then shows its own remote-volume panel.
  */
 fun handleDacVolumeKey(event: KeyEvent): Boolean {
     val code = event.keyCode
@@ -115,19 +108,9 @@ private val EXPANDED_WIDTH = 50.dp
 private val EDGE_GAP = 10.dp
 
 /**
- * The DAC's volume, the way iOS shows its own: a slim capsule that springs
- * out beside the volume keys, fills from the bottom, stretches like rubber
- * when pushed past either end, widens to a draggable slider under a finger,
- * and tucks itself away again a moment after the last touch.
- *
- * Shown only while direct USB output owns the volume ([DacVolume.level] is
- * not null), and never over the full player.
- *
- * Drawn in the activity's own window, over the whole page, rather than in a
- * popup of its own. The keys that raise it reach the activity only while its
- * window has focus, so
- * a sheet in a window of its own never had the HUD anyway. Being full-screen
- * also leaves the rubber-band stretch nothing to be clipped against.
+ * The DAC's volume as an iOS-style capsule beside the volume keys. Shown only while direct USB owns
+ * the volume ([DacVolume.level] is not null), and never over the full player. Drawn in the
+ * activity's own window, since the keys only reach the activity while that window has focus.
  */
 @Composable
 fun DacVolumeHud() {
@@ -142,7 +125,7 @@ fun DacVolumeHud() {
     var present by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var hideJob by remember { mutableStateOf<Job?>(null) }
-    // Off-screen to the right, as a share of the HUD's own width plus its gap.
+    // Off-screen to the right, as a share of the HUD's width plus its gap.
     val slide = remember { Animatable(1f) }
     val stretch = remember { Animatable(1f) }
     var stretchFromTop by remember { mutableStateOf(false) }
@@ -152,7 +135,7 @@ fun DacVolumeHud() {
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
         label = "fill",
     )
-    val width by androidx.compose.animation.core.animateDpAsState(
+    val width by animateDpAsState(
         targetValue = if (dragging) EXPANDED_WIDTH else COMPACT_WIDTH,
         animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
         label = "width",
@@ -175,7 +158,7 @@ fun DacVolumeHud() {
         scheduleHide()
     }
 
-    /** Pulled past an end: stretch away from the bound, then snap back with a little bounce. */
+    /** Pulled past an end: stretch away from it, then snap back. */
     fun rubberBand(direction: Int) {
         stretchFromTop = direction < 0
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -196,13 +179,12 @@ fun DacVolumeHud() {
 
     val offscreenPx = with(density) { (EXPANDED_WIDTH + EDGE_GAP * 2).roundToPx() }
     val heightPx = with(density) { HUD_HEIGHT.toPx() }
-    // Lays out nothing but the capsule, so the page under the rest of the
-    // screen keeps every touch.
+    // Lays out only the capsule, so the rest of the screen keeps its touches.
     Box(Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                // Level with a phone's volume keys, about a fifth of the way down.
+                // Level with a phone's volume keys.
                 .padding(top = screenHeight * 0.2f, end = EDGE_GAP)
                 .height(HUD_HEIGHT)
                 .width(EXPANDED_WIDTH),
@@ -249,8 +231,7 @@ fun DacVolumeHud() {
                             travelled -= dragAmount
                             val wanted = start + travelled / heightPx
                             DacVolume.set(wanted.coerceIn(0f, 1f))
-                            // Past either end the capsule follows the finger a little,
-                            // with diminishing give, then springs back on release.
+                            // Past either end the capsule follows the finger with diminishing give.
                             val over = when {
                                 wanted > 1f -> wanted - 1f
                                 wanted < 0f -> -wanted
@@ -276,7 +257,7 @@ fun DacVolumeHud() {
                             else -> Icons.AutoMirrored.Rounded.VolumeUp
                         },
                         contentDescription = null,
-                        // Dark where the white fill is behind it, as on iOS.
+                        // Dark where the white fill is behind it.
                         tint = if (fill > 0.12f) Color(0xFF3A3A3C) else Color.White,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)

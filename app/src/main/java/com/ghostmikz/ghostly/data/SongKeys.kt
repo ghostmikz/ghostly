@@ -2,34 +2,31 @@ package com.ghostmikz.ghostly.data
 
 import android.content.Context
 import com.ghostmikz.ghostly.data.stats.ListeningStats
+import java.io.File
+import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
-import java.util.Locale
 
 /**
- * What each song the playlists, history, Replay and hidden songs point at actually
- * is: its title, artist and length, and the file it was, kept next to its
- * MediaStore id.
- *
- * The ids only mean something on the phone that made them. After a backup is
- * restored on another phone (or an export imported there, or the media scanner
- * rebuilt), an id may point at nothing or at a different song. [reconcile] finds
- * each song again by what it is and moves everything onto its new id.
+ * What each stored song id actually is: its title, artist, length and file. MediaStore ids only
+ * mean something on the phone that made them, so after a restore, an import or a rebuilt media
+ * list, [reconcile] finds each song again and moves everything onto its new id.
  */
 object SongKeys {
     private const val LENGTH_SLACK_S = 2L
     private lateinit var file: File
+
     @Volatile private var keys: Map<Long, Known> = emptyMap()
     private val running = Mutex()
 
-    /** A stored song: its [key] ([keyOf]) and, once confirmed, the file it was ([fileOf]). */
+    /** A song's [key] ([keyOf]) and, once confirmed, its file ([fileOf]). */
     data class Known(val key: String, val file: String? = null)
 
-    /** Where a song's ids moved: [all] for playlists, history and Replay, [sameFile] for hidden songs. */
+    /** [all] is for playlists, history and Replay; [sameFile] for hidden songs. */
     class Moves(val all: Map<Long, Long>, val sameFile: Map<Long, Long>)
 
     @Synchronized
@@ -44,7 +41,7 @@ object SongKeys {
     /** Title, artist and length in seconds: the same file reads the same on any phone. */
     fun keyOf(song: Song): String = "${loose(song.title)}|${loose(song.artist)}|${song.durationMs / 1000}"
 
-    /** The file's folder and name: what tells a retagged song from a different one. */
+    /** Tells a retagged song from a different one. */
     fun fileOf(song: Song): String? = song.fileName.takeIf { it.isNotEmpty() }?.let { "${song.folder}/$it" }
 
     private fun titleArtist(key: String): String = key.substringBeforeLast('|')
@@ -54,10 +51,9 @@ object SongKeys {
     private fun loose(text: String) = text.trim().lowercase(Locale.ROOT).replace(spaces, " ")
 
     /**
-     * Matches the stored songs against the phone's [songs] (all of them, from
-     * [MusicRepository.scan]; read here when not given), moves everything that
-     * points at a song whose id changed, and records the keys of every song
-     * pointed at. Called whenever the library is read, and after an import.
+     * Matches the stored songs against the phone's [songs] (scanned here when not given) and moves
+     * everything that points at a song whose id changed. Call whenever the library is read, and after
+     * an import.
      */
     suspend fun reconcile(context: Context, songs: List<Song>? = null): Unit = withContext(Dispatchers.Default) {
         if (!::file.isInitialized) return@withContext
@@ -87,34 +83,29 @@ object SongKeys {
         }
     }
 
-    /**
-     * Which stored ids now belong to another song id: [known] is what each stored
-     * id was, [songs] the phone's library. An id whose file or song is still there
-     * is left alone; one that is gone or now another song moves to the song it was.
-     */
+    /** Which stored ids now belong to another song id. An id whose file or song is still there is left alone. */
     internal fun movesFor(known: Map<Long, Known>, songs: List<Song>): Moves {
         val byId = songs.associateBy { it.id }
         val songKey = songs.associate { it.id to keyOf(it) }
-        val byFile = songs.mapNotNull { s -> fileOf(s)?.let { it to s } }.groupBy({ it.first }, { it.second })
+        val byFile = songs.mapNotNull { song -> fileOf(song)?.let { it to song } }.groupBy({ it.first }, { it.second })
         val byKey = songs.groupBy { songKey.getValue(it.id) }
         val byTitleArtist = songs.groupBy { titleArtist(songKey.getValue(it.id)) }
         val all = HashMap<Long, Long>()
         val sameFile = HashMap<Long, Long>()
         known.forEach { (id, k) ->
             val here = byId[id]
-            // Still the same file (retagged, maybe) or still the same song: it stays.
+            // Still the same file (retagged, maybe) or the same song.
             if (here != null && (songKey[id] == k.key || (k.file != null && fileOf(here) == k.file))) return@forEach
-            // The same file under a new id first (a rebuilt media list), then exactly
-            // that song, then the only song with its title and artist within two
-            // seconds of its length (a re-encode can differ a little; a live take or
-            // remix differs more).
+            // The same file under a new id first, then exactly that song, then the only song with its title and
+            // artist within two seconds of its length: a re-encode can differ a little, a live take differs
+            // more.
             val seconds = k.key.substringAfterLast('|').toLongOrNull()
             val fileMatch = k.file?.let { byFile[it]?.singleOrNull() }
             val found = fileMatch
                 ?: byKey[k.key]?.firstOrNull()
-                ?: seconds?.let { s ->
+                ?: seconds?.let { length ->
                     byTitleArtist[titleArtist(k.key)]
-                        ?.filter { kotlin.math.abs(it.durationMs / 1000 - s) <= LENGTH_SLACK_S }
+                        ?.filter { abs(it.durationMs / 1000 - length) <= LENGTH_SLACK_S }
                         ?.singleOrNull()
                 }
             if (found != null && found.id != id) {
@@ -126,12 +117,9 @@ object SongKeys {
     }
 
     /**
-     * What to remember after [moves]: a stored key goes with its song to the new id
-     * (a found song outranks one that stayed put on the same id), a stored key that
-     * wasn't found stays as it is, so the song can still be found once it is on the
-     * phone (the scanner may not have reached it yet), and an id never seen before
-     * takes the key of the song it is now. A song still in its own file takes its
-     * current tags (it was retagged), and a key confirmed by its song learns the file.
+     * What to remember after [moves]. A stored key follows its song to the new id. One that wasn't
+     * found is kept, since the scanner may not have reached the song yet. A song still in its own file
+     * takes its current tags.
      */
     internal fun nextKeys(
         known: Map<Long, Known>,
@@ -160,9 +148,9 @@ object SongKeys {
     fun exportJson(): JSONObject = toJson(keys)
 
     /** Reads an export's keys without changing anything. */
-    fun parseImport(o: JSONObject): Map<Long, Known> = parse(o)
+    fun parseImport(json: JSONObject): Map<Long, Known> = parse(json)
 
-    /** The keys as they are now, to put back if an import fails part way. */
+    /** For putting back if an import fails part way. */
     fun snapshot(): Map<Long, Known> = keys
 
     @Synchronized
@@ -179,16 +167,17 @@ object SongKeys {
         }
     }
 
-    /** Each id as {"k": key, "f": file}, or (written before files were kept) the key alone. */
-    private fun parse(o: JSONObject): Map<Long, Known> =
-        o.keys().asSequence().mapNotNull { name ->
-            val id = name.toLongOrNull() ?: return@mapNotNull null
-            val known = when (val v = o.opt(name)) {
-                is JSONObject -> v.optString("k").takeIf { it.isNotEmpty() }
-                    ?.let { Known(it, v.optString("f").takeIf { f -> f.isNotEmpty() }) }
-                is String -> v.takeIf { it.isNotEmpty() }?.let { Known(it) }
-                else -> null
-            }
-            known?.let { id to it }
-        }.toMap()
+    /** Each id as {"k": key, "f": file}; older exports hold the key alone. */
+    private fun parse(json: JSONObject): Map<Long, Known> = json.keys().asSequence().mapNotNull { name ->
+        val id = name.toLongOrNull() ?: return@mapNotNull null
+        val known = when (val v = json.opt(name)) {
+            is JSONObject -> v.optString("k").takeIf { it.isNotEmpty() }
+                ?.let { Known(it, v.optString("f").takeIf { fileName -> fileName.isNotEmpty() }) }
+
+            is String -> v.takeIf { it.isNotEmpty() }?.let { Known(it) }
+
+            else -> null
+        }
+        known?.let { id to it }
+    }.toMap()
 }

@@ -1,71 +1,57 @@
 package com.ghostmikz.ghostly.ui.lyrics
 
+import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalView
 
-/**
- * What a touch *meant*, not what it should feel like — the shape of the buzz is
- * this file's business, so a screen never has to know what the motor under it
- * can do.
- *
- * Everything here is deliberately brief. The longest pattern is a three-beat
- * one under 65ms; a haptic that outlasts the finger stops reading as a response
- * to the tap and starts reading as the phone ringing.
- */
+/** What a touch meant, not what it should feel like. */
 enum class Haptic {
-    /**
-     * The lightest single beat, for something that repeats while a finger is
-     * still down — a drag crossing a tab boundary, say. Anything firmer becomes
-     * a rattle once it fires ten times in a row.
-     */
+    /** The lightest beat, for something that repeats while a finger is still down. */
     Tick,
 
-    /** A plain button press with no state behind it: More, Download, Menu. */
+    /** A plain button press with no state behind it. */
     Tap,
 
-    /** A discrete choice landing: a tab, a filter pill, the end of a scrub. */
     Select,
 
-    /** Switching something on — a light lead-in *rising* into a firm beat. */
+    /** A light lead-in rising into a firm beat. */
     ToggleOn,
 
-    /** Switching it back off — the same pair mirrored, so it falls away. */
+    /** [ToggleOn] mirrored, so it falls away. */
     ToggleOff,
 
-    /** Forward through the queue: an accelerating triplet. */
+    /** An accelerating triplet. */
     SkipNext,
 
-    /** Backward: [SkipNext] reversed, which is what makes the pair legible. */
+    /** [SkipNext] reversed. */
     SkipPrevious,
 
-    /** Playback starting — swells into the beat that lands. */
+    /** Swells into the beat that lands. */
     Resume,
 
-    /** Playback stopping — lands first, then releases. */
+    /** Lands first, then releases. */
     Pause,
 
-    /** Something growing to fill the screen, e.g. the mini player opening. */
+    /** Something growing to fill the screen, such as the mini player opening. */
     Expand,
 }
 
-/**
- * A handle on the device's motor, obtained with [rememberHaptics]. Ghostly plays
- * BitChord's haptics through the view's own feedback constants rather than its
- * hand-tuned vibration patterns.
- */
-class Haptics internal constructor(private val view: android.view.View) {
+/** Plays haptics through the view's own feedback constants. Obtain with [rememberHaptics]. */
+class Haptics internal constructor(private val view: View) {
     fun play(haptic: Haptic) {
         val constant = when (haptic) {
-            Haptic.Tick -> android.view.HapticFeedbackConstants.CLOCK_TICK
-            Haptic.ToggleOn, Haptic.ToggleOff, Haptic.Select -> android.view.HapticFeedbackConstants.CONTEXT_CLICK
-            else -> android.view.HapticFeedbackConstants.VIRTUAL_KEY
+            Haptic.Tick -> HapticFeedbackConstants.CLOCK_TICK
+            Haptic.ToggleOn, Haptic.ToggleOff, Haptic.Select -> HapticFeedbackConstants.CONTEXT_CLICK
+            else -> HapticFeedbackConstants.VIRTUAL_KEY
         }
         view.performHapticFeedback(constant)
     }
 }
 
-/** `val haptics = rememberHaptics()`, then `haptics.play(Haptic.Select)`. */
 @Composable
 fun rememberHaptics(): Haptics {
-    val view = androidx.compose.ui.platform.LocalView.current
-    return androidx.compose.runtime.remember(view) { Haptics(view) }
+    val view = LocalView.current
+    return remember(view) { Haptics(view) }
 }

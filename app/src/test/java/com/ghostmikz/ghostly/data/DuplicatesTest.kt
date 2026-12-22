@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DuplicatesTest {
-    private fun ids(groups: List<List<Song>>) = groups.map { g -> g.map { it.id }.toSet() }
+    private fun ids(groups: List<List<Song>>) = groups.map { group -> group.map { it.id }.toSet() }
 
     @Test fun sameSongTwice() {
         val groups = Duplicates.find(listOf(song(1, "Veranda"), song(2, "Veranda"), song(3, "Other")))

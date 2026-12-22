@@ -1,6 +1,5 @@
 // Ported from BitChord's AudioOutputPolicy, AudioRouting and AudioOutputStatus
-// (https://github.com/kushagrasinghx/BitChord, GPLv3), cut down to what a
-// local player without an output picker or Bluetooth codec tracking uses.
+// (https://github.com/kushagrasinghx/BitChord, GPLv3).
 package com.ghostmikz.ghostly.playback
 
 import android.media.AudioAttributes
@@ -15,21 +14,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Decides whether Media3 may open a PCM-float AudioTrack.
- *
- * Float output is not a quality switch that is safe on every Android route.
- * Some OEM speaker paths accept the AudioTrack and then convert it to PCM16 in
- * AudioFlinger; on affected Samsung FLAC decoders that combination can also
- * produce timestamp discontinuities and severely distorted output. Only an
- * external route that advertises PCM float is allowed.
+ * Decides whether Media3 may open a float AudioTrack. Some phones' speaker paths accept float and
+ * then convert it to 16-bit, which can distort badly, so only an external route that advertises
+ * float is allowed.
  */
 internal object AudioOutputPolicy {
-    /**
-     * - Built-in phone speaker (PHONE) stays at 16-bit, to keep clear of OEM
-     *   mixer issues and distortion on affected device paths.
-     * - External routes (USB, Bluetooth, wired, HDMI) use float if it was asked
-     *   for and the route says it takes it.
-     */
     fun shouldUseFloatOutput(
         requestedMode: OutputPcmMode,
         routeKind: AudioRoute.Kind,
@@ -41,9 +30,8 @@ internal object AudioOutputPolicy {
     }
 
     /**
-     * Samsung's FLAC decoder produces one extra 232.2ms timestamp advance per
-     * decoded buffer when Media3 asks it for float, so FLAC goes through the
-     * platform software codec instead.
+     * Samsung's FLAC decoder adds an extra 232.2ms to the timestamp of every buffer when asked for
+     * float, so FLAC goes through the platform software codec instead.
      */
     fun isUnsafeFloatFlacDecoder(name: String): Boolean {
         val lower = name.lowercase()
@@ -51,45 +39,45 @@ internal object AudioOutputPolicy {
     }
 }
 
-/** What kind of output a device is, and which one the music goes to (BitChord's AudioRouting). */
 object AudioRoute {
     enum class Kind { PHONE, WIRED, USB, BLUETOOTH, HDMI }
 
     /**
-     * Null for the sinks that are not somewhere music is listened to: the
-     * telephony earpiece, a remote submix, the virtual sink a screen recorder opens.
+     * Null for the sinks nobody listens to music on: the earpiece, a remote submix, a screen recorder's
+     * virtual sink.
      */
     fun kindOf(type: Int): Kind? = when (type) {
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> Kind.PHONE
+
         AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
         AudioDeviceInfo.TYPE_WIRED_HEADSET,
         AudioDeviceInfo.TYPE_LINE_ANALOG,
         AudioDeviceInfo.TYPE_AUX_LINE,
         -> Kind.WIRED
+
         AudioDeviceInfo.TYPE_USB_DEVICE,
         AudioDeviceInfo.TYPE_USB_HEADSET,
         AudioDeviceInfo.TYPE_USB_ACCESSORY,
         -> Kind.USB
+
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
         AudioDeviceInfo.TYPE_BLE_HEADSET,
         AudioDeviceInfo.TYPE_BLE_SPEAKER,
         AudioDeviceInfo.TYPE_BLE_BROADCAST,
         AudioDeviceInfo.TYPE_HEARING_AID,
         -> Kind.BLUETOOTH
+
         AudioDeviceInfo.TYPE_HDMI,
         AudioDeviceInfo.TYPE_HDMI_ARC,
         -> Kind.HDMI
+
         else -> null
     }
 
-    /** The first attached USB audio output, if any. */
-    fun usbOutput(manager: AudioManager): AudioDeviceInfo? = outputs(manager).firstOrNull { kindOf(it.type) == Kind.USB }
+    fun usbOutput(manager: AudioManager): AudioDeviceInfo? =
+        outputs(manager).firstOrNull { kindOf(it.type) == Kind.USB }
 
-    /**
-     * Where Android sends media with nothing chosen, in its order of preference:
-     * reproduced rather than asked for, since there is no API that answers it
-     * for a sink this app has not opened yet.
-     */
+    /** Android's own order of preference, reproduced because no API answers it for a sink that isn't open yet. */
     fun systemDefault(manager: AudioManager): AudioDeviceInfo? {
         val infos = outputs(manager)
         return infos.firstOrNull { kindOf(it.type) == Kind.BLUETOOTH }
@@ -103,7 +91,7 @@ object AudioRoute {
     fun takesFloat(device: AudioDeviceInfo?): Boolean {
         if (device?.encodings?.contains(AudioFormat.ENCODING_PCM_FLOAT) == true) return true
         if (Build.VERSION.SDK_INT < 29) return false
-        // A route that lists no encodings at all can still play float directly.
+        // A route that lists no encodings can still take float.
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
             .setSampleRate(48_000)
@@ -128,17 +116,14 @@ object AudioRoute {
         runCatching { manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrDefault(emptyArray())
 }
 
-/**
- * What the normal output actually opened, for the "Output precision" row
- * (BitChord's AudioOutputStatus, just the fields that row shows).
- */
+/** What the normal output actually opened. */
 object OutputStatus {
     data class Snapshot(
         val sink: String = "AudioTrack",
         val deviceName: String = "Phone speaker",
         val isUsb: Boolean = false,
         val sampleRateHz: Int? = null,
-        /** The AudioTrack's encoding once one has opened; null before. */
+        /** Null before an AudioTrack has opened. */
         val encoding: Int? = null,
         val requested: OutputPcmMode = OutputPcmMode.PCM_16,
         /** Float was asked for but this route was given 16-bit. */

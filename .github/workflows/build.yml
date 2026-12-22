@@ -21,6 +21,9 @@ jobs:
       - name: Install the NDK and CMake for the bit-perfect drivers
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
 
+      - name: Code style
+        run: ./gradlew ktlintCheck
+
       # No Last.fm key here: the build works without one, with Last.fm turned off.
       - name: Unit tests
         run: ./gradlew testDebugUnitTest

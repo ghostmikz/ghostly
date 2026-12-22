@@ -1,7 +1,6 @@
 // Adapted from BitChord (https://github.com/kushagrasinghx/BitChord), GPLv3.
 package com.ghostmikz.ghostly.lastfm
 
-import kotlinx.serialization.json.jsonObject
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -14,11 +13,12 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.Parameters
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import java.net.URI
 import java.security.MessageDigest
 import java.util.Locale
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 object LastFM {
     const val DEFAULT_API_ENDPOINT = "https://ws.audioscrobbler.com/2.0/"
@@ -35,12 +35,7 @@ object LastFM {
     @Serializable
     data class LastFmError(val error: Int, val message: String)
 
-    data class RuntimeConfig(
-        val endpoint: String,
-        val apiKey: String,
-        val secret: String,
-        val sessionKey: String?,
-    )
+    data class RuntimeConfig(val endpoint: String, val apiKey: String, val secret: String, val sessionKey: String?)
 
     @Volatile
     private var runtimeConfig =
@@ -109,35 +104,27 @@ object LastFM {
         )
     }
 
-    suspend fun getToken() =
-        runCatching {
-            postAndDecode<TokenResponse>(
-                method = "auth.getToken",
-            )
-        }
+    suspend fun getToken() = runCatching {
+        postAndDecode<TokenResponse>(
+            method = "auth.getToken",
+        )
+    }
 
-    suspend fun getSession(token: String) =
-        runCatching {
-            postAndDecode<Authentication>(
-                method = "auth.getSession",
-                extra = mapOf("token" to token),
-            )
-        }
+    suspend fun getSession(token: String) = runCatching {
+        postAndDecode<Authentication>(
+            method = "auth.getSession",
+            extra = mapOf("token" to token),
+        )
+    }
 
-    suspend fun getMobileSession(
-        username: String,
-        password: String,
-    ) = runCatching {
+    suspend fun getMobileSession(username: String, password: String) = runCatching {
         postAndDecode<Authentication>(
             method = "auth.getMobileSession",
             extra = mapOf("username" to username, "password" to password),
         )
     }
 
-    class LastFmException(
-        val code: Int,
-        override val message: String,
-    ) : Exception(message)
+    class LastFmException(val code: Int, override val message: String) : Exception(message)
 
     suspend fun updateNowPlaying(
         artist: String,
@@ -183,7 +170,7 @@ object LastFM {
         )
     }
 
-    /** Several scrobbles in one request (Last.fm takes up to [MAX_BATCH]), oldest first. */
+    /** Sends up to [MAX_BATCH] scrobbles in one request, oldest first. */
     suspend fun scrobbleBatch(entries: List<ScrobbleQueue.Pending>) = runCatching {
         require(entries.size in 1..MAX_BATCH)
         postAndRead(
@@ -204,10 +191,7 @@ object LastFM {
 
     const val MAX_BATCH = 50
 
-    fun initialize(
-        apiKey: String,
-        secret: String,
-    ) {
+    fun initialize(apiKey: String, secret: String) {
         require(apiKey.isNotBlank() && secret.isNotBlank()) {
             "Last.fm API credentials are not configured for this build"
         }
@@ -219,12 +203,7 @@ object LastFM {
         )
     }
 
-    fun configure(
-        endpoint: String,
-        apiKey: String,
-        secret: String,
-        sessionKey: String? = runtimeConfig.sessionKey,
-    ) {
+    fun configure(endpoint: String, apiKey: String, secret: String, sessionKey: String? = runtimeConfig.sessionKey) {
         runtimeConfig =
             RuntimeConfig(
                 endpoint = normalizeEndpoint(endpoint),
@@ -260,20 +239,20 @@ object LastFM {
         ).toString()
     }
 
-    private fun requireSessionKey(): String = runtimeConfig.sessionKey ?: throw LastFmException(9, "Session key missing")
+    private fun requireSessionKey(): String =
+        runtimeConfig.sessionKey ?: throw LastFmException(9, "Session key missing")
 
     private suspend inline fun <reified T> postAndDecode(
         method: String,
         sessionKey: String? = null,
         extra: Map<String, String> = emptyMap(),
-    ): T =
-        json.decodeFromString(
-            postAndRead(
-                method = method,
-                sessionKey = sessionKey,
-                extra = extra,
-            ),
-        )
+    ): T = json.decodeFromString(
+        postAndRead(
+            method = method,
+            sessionKey = sessionKey,
+            extra = extra,
+        ),
+    )
 
     private suspend fun postAndRead(
         method: String,
@@ -293,9 +272,8 @@ object LastFM {
             }
 
         val responseText = response.bodyAsText()
-        // An error is a top-level "error" field, not the word anywhere in the body
-        // (a track or user literally called "error" is not a failure). Last.fm also
-        // sends its error JSON with 4xx statuses, and its message beats the status text.
+        // Last.fm reports an error in a top-level "error" field, also with 4xx statuses, and its message
+        // beats the status text.
         val error = runCatching {
             json.parseToJsonElement(responseText).jsonObject.takeIf { "error" in it }
                 ?.let { json.decodeFromString<LastFmError>(responseText) }

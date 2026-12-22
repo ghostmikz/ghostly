@@ -115,6 +115,16 @@ Get the Last.fm key at https://www.last.fm/api/account/create (leave them empty 
 ./gradlew assembleRelease   # app/build/outputs/apk/release/app-release.apk
 ```
 
+### Code style
+
+The Kotlin code follows the Android Studio style, set in `.editorconfig` and checked by
+[ktlint](https://github.com/ktlint/ktlint) on every push. Comments only say what the code can't.
+
+```
+./gradlew ktlintCheck    # check
+./gradlew ktlintFormat   # fix what can be fixed automatically
+```
+
 ## License
 
 GPLv3. The design, icons, Replay, widgets, sleep timer, playlists and Last.fm client are

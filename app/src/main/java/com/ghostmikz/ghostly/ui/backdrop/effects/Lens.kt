@@ -16,16 +16,16 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.fastCoerceAtLeast
 import androidx.compose.ui.util.fastCoerceAtMost
 import com.ghostmikz.ghostly.ui.backdrop.BackdropEffectScope
-import com.ghostmikz.ghostly.ui.backdrop.internal.RoundedRectRefractionShaderString
-import com.ghostmikz.ghostly.ui.backdrop.internal.RoundedRectRefractionWithDispersionShaderString
-import com.ghostmikz.ghostly.ui.backdrop.internal.RuntimeShaderEffect
+import com.ghostmikz.ghostly.ui.backdrop.internal.ROUNDED_RECT_REFRACTION_SHADER
+import com.ghostmikz.ghostly.ui.backdrop.internal.ROUNDED_RECT_REFRACTION_WITH_DISPERSION_SHADER
+import com.ghostmikz.ghostly.ui.backdrop.internal.runtimeShaderEffect
 import com.ghostmikz.ghostly.ui.backdrop.isRuntimeShaderSupported
 
 fun BackdropEffectScope.lens(
     @FloatRange(from = 0.0) refractionHeight: Float,
     @FloatRange(from = 0.0) refractionAmount: Float,
     depthEffect: Boolean = false,
-    chromaticAberration: Boolean = false
+    chromaticAberration: Boolean = false,
 ) {
     if (!isRuntimeShaderSupported()) return
     if (refractionHeight <= 0f || refractionAmount <= 0f) return
@@ -41,12 +41,12 @@ fun BackdropEffectScope.lens(
                 if (!chromaticAberration) {
                     obtainRuntimeShader(
                         "Refraction",
-                        RoundedRectRefractionShaderString
+                        ROUNDED_RECT_REFRACTION_SHADER,
                     )
                 } else {
                     obtainRuntimeShader(
                         "RefractionWithDispersion",
-                        RoundedRectRefractionWithDispersionShaderString
+                        ROUNDED_RECT_REFRACTION_WITH_DISPERSION_SHADER,
                     )
                 }
             shader.apply {
@@ -60,7 +60,7 @@ fun BackdropEffectScope.lens(
                     setFloatUniform("chromaticAberration", 1f)
                 }
             }
-            RuntimeShaderEffect(shader, "content")
+            runtimeShaderEffect(shader, "content")
         } else {
             throwUnsupportedSDFException()
         }
@@ -83,7 +83,7 @@ private val BackdropEffectScope.cornerRadii: FloatArray?
                 topLeft.fastCoerceAtMost(maxRadius),
                 topRight.fastCoerceAtMost(maxRadius),
                 bottomRight.fastCoerceAtMost(maxRadius),
-                bottomLeft.fastCoerceAtMost(maxRadius)
+                bottomLeft.fastCoerceAtMost(maxRadius),
             )
         }
 
@@ -92,30 +92,40 @@ private val BackdropEffectScope.cornerRadii: FloatArray?
             val maxRadius = size.minDimension / 2f
             val isLtr = layoutDirection == LayoutDirection.Ltr
             val topLeft =
-                if (isLtr) shape.topStart.toPx(size, this)
-                else shape.topEnd.toPx(size, this)
+                if (isLtr) {
+                    shape.topStart.toPx(size, this)
+                } else {
+                    shape.topEnd.toPx(size, this)
+                }
             val topRight =
-                if (isLtr) shape.topEnd.toPx(size, this)
-                else shape.topStart.toPx(size, this)
+                if (isLtr) {
+                    shape.topEnd.toPx(size, this)
+                } else {
+                    shape.topStart.toPx(size, this)
+                }
             val bottomRight =
-                if (isLtr) shape.bottomEnd.toPx(size, this)
-                else shape.bottomStart.toPx(size, this)
+                if (isLtr) {
+                    shape.bottomEnd.toPx(size, this)
+                } else {
+                    shape.bottomStart.toPx(size, this)
+                }
             val bottomLeft =
-                if (isLtr) shape.bottomStart.toPx(size, this)
-                else shape.bottomEnd.toPx(size, this)
+                if (isLtr) {
+                    shape.bottomStart.toPx(size, this)
+                } else {
+                    shape.bottomEnd.toPx(size, this)
+                }
             floatArrayOf(
                 topLeft.fastCoerceAtMost(maxRadius),
                 topRight.fastCoerceAtMost(maxRadius),
                 bottomRight.fastCoerceAtMost(maxRadius),
-                bottomLeft.fastCoerceAtMost(maxRadius)
+                bottomLeft.fastCoerceAtMost(maxRadius),
             )
         }
 
         else -> null
     }
 
-private fun throwUnsupportedSDFException(): Nothing {
-    throw UnsupportedOperationException(
-        "Only RoundedRectangularShape or CornerBasedShape is supported in lens effects."
-    )
-}
+private fun throwUnsupportedSDFException(): Nothing = throw UnsupportedOperationException(
+    "Only RoundedRectangularShape or CornerBasedShape is supported in lens effects.",
+)

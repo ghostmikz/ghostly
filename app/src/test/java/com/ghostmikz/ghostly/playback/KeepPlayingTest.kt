@@ -12,7 +12,8 @@ class KeepPlayingTest {
     private val other = listOf(song(4, "O1", artist = "Zed", album = "Other", albumId = 30))
     private val library = MusicRepository.libraryFrom(
         (late.map { it.copy(year = 2001) } + early.map { it.copy(year = 1999) } + other),
-        filterNonMusic = false, hidden = emptySet(),
+        filterNonMusic = false,
+        hidden = emptySet(),
     )
 
     @Test fun nextAlbumBySameArtistByYear() {

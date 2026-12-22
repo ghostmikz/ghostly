@@ -26,70 +26,57 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Velocity
+import kotlin.math.abs
+import kotlin.math.sign
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.math.sign
 
-private const val rubberBandConstant = 0.55f
-private const val fallbackContainerPx = 2_000f
-private const val maxBounceVelocity = 10_000f
-private const val highVelocityThreshold = 5_000f
-private const val normalBounceStiffness = 247f
-private const val fastBounceStiffness = 130f
+private const val RUBBER_BAND_CONSTANT = 0.55f
+private const val FALLBACK_CONTAINER_PX = 2_000f
+private const val MAX_BOUNCE_VELOCITY = 10_000f
+private const val HIGH_VELOCITY_THRESHOLD = 5_000f
+private const val NORMAL_BOUNCE_STIFFNESS = 247f
+private const val FAST_BOUNCE_STIFFNESS = 130f
 
-/**
- * Converts raw pull distance to UIKit's self-limiting rubber-band curve.
- */
+/** UIKit's self-limiting rubber-band curve. */
 private fun rubberBand(rawDistance: Float, containerPx: Float): Float {
-    val dimension = containerPx.takeIf { it > 0f } ?: fallbackContainerPx
+    val dimension = containerPx.takeIf { it > 0f } ?: FALLBACK_CONTAINER_PX
     val distance = abs(rawDistance)
-    val banded = (1f - 1f / (distance * rubberBandConstant / dimension + 1f)) *
-        dimension / rubberBandConstant
+    val banded = (1f - 1f / (distance * RUBBER_BAND_CONSTANT / dimension + 1f)) *
+        dimension / RUBBER_BAND_CONSTANT
     return banded * sign(rawDistance)
 }
 
-/**
- * An iOS-style overscroll effect for Compose scroll containers.
- *
- * It replaces Android's stretch/glow with a UIScrollView-like rubber band during a
- * drag, then critically damps the content back to its resting position on release.
- */
+/** Replaces Android's stretch/glow with a UIScrollView-like rubber band that springs back on release. */
 private class IosOverscrollEffect : OverscrollEffect {
     private val rawPullX = mutableFloatStateOf(0f)
     private val rawPullY = mutableFloatStateOf(0f)
     private var containerWidthPx = 0f
     private var containerHeightPx = 0f
 
-    // The release bounce runs outside the scrollable's scroll mutex, so a new drag
-    // doesn't cancel it on its own. Tracked here so a touch can catch the content.
+    // The release bounce runs outside the scrollable's scroll mutex, so a new drag doesn't cancel it.
+    // Tracked here so a touch can.
     private var settleJobs: List<Job> = emptyList()
 
     override val isInProgress: Boolean
         get() = rawPullX.floatValue != 0f || rawPullY.floatValue != 0f
 
-    override fun applyToScroll(
-        delta: Offset,
-        source: NestedScrollSource,
-        performScroll: (Offset) -> Offset,
-    ): Offset {
-        // A finger landing mid-bounce takes over from wherever the content is, like
-        // UIScrollView; otherwise the spring keeps overwriting the drag each frame.
+    override fun applyToScroll(delta: Offset, source: NestedScrollSource, performScroll: (Offset) -> Offset): Offset {
+        // A finger landing mid-bounce takes over; otherwise the spring keeps overwriting the drag.
         if (source == NestedScrollSource.UserInput) stopSettling()
 
-        // When pulling back from an existing stretch, settle the stretch before
-        // allowing the list itself to scroll. This keeps the motion continuous.
+        // Settle an existing stretch before the list itself scrolls, to keep the motion continuous.
         val paidX = payDown(rawPullX, delta.x)
         val paidY = payDown(rawPullY, delta.y)
         val remaining = Offset(delta.x - paidX, delta.y - paidY)
         val consumed = performScroll(remaining)
         val leftover = remaining - consumed
 
-        // Absorb only touch deltas. Fling leftovers must be returned so Compose
-        // cancels its decay and gives their velocity to applyToFling below.
+        // Only touch deltas: fling leftovers must be returned so Compose hands their velocity to
+        // applyToFling.
         var stretchedX = 0f
         var stretchedY = 0f
         if (source == NestedScrollSource.UserInput) {
@@ -105,10 +92,7 @@ private class IosOverscrollEffect : OverscrollEffect {
         return Offset(consumed.x + paidX + stretchedX, consumed.y + paidY + stretchedY)
     }
 
-    override suspend fun applyToFling(
-        velocity: Velocity,
-        performFling: suspend (Velocity) -> Velocity,
-    ) {
+    override suspend fun applyToFling(velocity: Velocity, performFling: suspend (Velocity) -> Velocity) {
         val consumed = performFling(velocity)
         val leftover = velocity - consumed
         stopSettling()
@@ -142,7 +126,7 @@ private class IosOverscrollEffect : OverscrollEffect {
 
     private suspend fun settle(pull: MutableFloatState, leftoverVelocity: Float) {
         if (pull.floatValue == 0f && leftoverVelocity == 0f) return
-        val velocity = leftoverVelocity.coerceIn(-maxBounceVelocity, maxBounceVelocity)
+        val velocity = leftoverVelocity.coerceIn(-MAX_BOUNCE_VELOCITY, MAX_BOUNCE_VELOCITY)
         val job = currentCoroutineContext()[Job]
         animate(
             initialValue = pull.floatValue,
@@ -150,10 +134,10 @@ private class IosOverscrollEffect : OverscrollEffect {
             initialVelocity = velocity,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = if (abs(velocity) > highVelocityThreshold) {
-                    fastBounceStiffness
+                stiffness = if (abs(velocity) > HIGH_VELOCITY_THRESHOLD) {
+                    FAST_BOUNCE_STIFFNESS
                 } else {
-                    normalBounceStiffness
+                    NORMAL_BOUNCE_STIFFNESS
                 },
             ),
         ) { value, _ ->
@@ -176,11 +160,9 @@ private class IosOverscrollNode(
     private val offsetX: () -> Float,
     private val offsetY: () -> Float,
     private val onMeasured: (Float, Float) -> Unit,
-) : Modifier.Node(), LayoutModifierNode {
-    override fun MeasureScope.measure(
-        measurable: Measurable,
-        constraints: Constraints,
-    ): MeasureResult {
+) : Modifier.Node(),
+    LayoutModifierNode {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
         val placeable = measurable.measure(constraints)
         onMeasured(
             (if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width).toFloat(),
@@ -195,10 +177,8 @@ private class IosOverscrollNode(
     }
 }
 
-private class IosOverscrollFactory(
-    private val density: Density,
-    private val scope: CoroutineScope,
-) : OverscrollFactory {
+private class IosOverscrollFactory(private val density: Density, private val scope: CoroutineScope) :
+    OverscrollFactory {
     override fun createOverscrollEffect(): OverscrollEffect = IosOverscrollEffect()
 
     override fun equals(other: Any?): Boolean =
@@ -207,7 +187,6 @@ private class IosOverscrollFactory(
     override fun hashCode(): Int = 31 * density.hashCode() + scope.hashCode()
 }
 
-/** Provides iOS-style rubber-band overscroll to every descendant scroll container. */
 @Composable
 fun rememberIosOverscrollFactory(): OverscrollFactory {
     val density = LocalDensity.current

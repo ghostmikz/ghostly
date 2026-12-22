@@ -29,9 +29,8 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.dp
 
 /**
- * The Library's way in to Replay: its row of headline cards, placeholders for
- * them while the history is read, and nothing at all while there is not yet
- * enough listening to deal them.
+ * The Library's way in to Replay: its headline cards, placeholders while the history is read, or
+ * nothing when there isn't enough listening.
  */
 @Composable
 fun LibraryReplayEntry(
@@ -55,11 +54,7 @@ fun LibraryReplayEntry(
     }
 }
 
-/**
- * The row of Replay cards while the listening history is still being read — two
- * cards at the real ones' 300dp width, credit-card ratio and corner, so the row
- * lands in place rather than pushing the rest down.
- */
+/** The same size as the real cards, so the row lands in place. */
 @Composable
 private fun ReplayCardRowSkeleton(modifier: Modifier = Modifier) {
     LazyRow(
@@ -91,8 +86,7 @@ private fun ShimmerBox(modifier: Modifier, shape: Shape) {
         modifier
             .clip(shape)
             .drawWithCache {
-                // The band travels from fully off one edge to fully off the
-                // other, which leaves a beat of flat grey between passes.
+                // The band travels fully off both edges, which leaves a beat of flat grey between passes.
                 val band = size.width * 0.5f
                 val startX = -band + sweep.value * (size.width + band * 2)
                 val brush = Brush.horizontalGradient(

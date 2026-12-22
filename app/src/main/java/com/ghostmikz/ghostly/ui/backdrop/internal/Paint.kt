@@ -16,8 +16,11 @@ import com.ghostmikz.ghostly.ui.backdrop.asAndroidRuntimeShader
 
 internal fun Paint.blur(radius: Float) {
     this.asFrameworkPaint().maskFilter =
-        if (radius > 0f) BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL)
-        else null
+        if (radius > 0f) {
+            BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL)
+        } else {
+            null
+        }
 }
 
 internal fun Paint.setRuntimeShader(runtimeShader: RuntimeShader?) {

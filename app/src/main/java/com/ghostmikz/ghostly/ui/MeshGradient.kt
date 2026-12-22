@@ -1,9 +1,8 @@
 // Ported from BitChord's MeshGradient.kt (https://github.com/kushagrasinghx/BitChord, GPLv3).
-// BitChord reads the cover through Coil by URL; Ghostly reads the local cover
-// through its ArtCache by a Replay art reference ("songId:albumId").
 package com.ghostmikz.ghostly.ui
 
 import android.graphics.Bitmap
+import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
@@ -36,19 +35,14 @@ import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
 import com.ghostmikz.ghostly.data.Prefs
 import com.ghostmikz.ghostly.data.stats.artSong
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/**
- * Ghostly's own colours for when there is no cover to read: a cold night
- * (deep indigo, icy cyan, soft lavender, midnight blue) where BitChord uses
- * purple, pink, blue and peach.
- */
 private val FallbackColors = listOf(
     Color(0xFF2E2A8C),
     Color(0xFF5FD4E8),
@@ -56,17 +50,13 @@ private val FallbackColors = listOf(
     Color(0xFF16305E),
 )
 
-/** The four mesh colours, wrapped so the backdrop can skip recomposition. */
+/** Wrapped so the backdrop can skip recomposition. */
 @Immutable
 data class MeshPalette(val colors: List<Color>)
 
 /**
- * The Apple Music "Now Playing" backdrop: four luminous colour blobs sampled
- * from the album art, drawn as soft radial gradients and blurred into a mesh.
- * Colour changes crossfade over ~1.4s instead of snapping.
- *
- * The blobs drift when there is a reason to — [trackKey] changing — and then
- * come to rest.
+ * Four colour blobs sampled from the album art, blurred into a mesh. The blobs drift when
+ * [trackKey] changes, then come to rest.
  */
 @Composable
 fun MeshGradientBackground(
@@ -95,7 +85,9 @@ fun MeshGradientBackground(
     LaunchedEffect(trackKey, reduceAnimation, animated, paused) {
         when {
             !animated || reduceAnimation -> phase.snapTo(0f)
+
             paused -> Unit
+
             else -> phase.animateTo(
                 targetValue = phase.value + DRIFT_RADIANS,
                 animationSpec = tween(driftMillis, easing = FastOutSlowInEasing),
@@ -157,14 +149,10 @@ fun MeshGradientBackground(
 
 private const val BLOB_ALPHA = 0.85f
 
-/**
- * How far the blobs travel in one settle. A shade under half a turn: enough
- * that the backdrop visibly reacts to a track change, short of a full orbit
- * that would land the blobs back where they started.
- */
+/** A shade under half a turn, so the blobs don't land back where they started. */
 private const val DRIFT_RADIANS = (PI * 0.45f).toFloat()
 
-/** How many stops a gradient following [smootherStep] is cut into. */
+/** Stops in a gradient that follows [smootherStep]. */
 private const val FADE_CURVE_STOPS = 16
 
 private fun smootherStep(t: Float): Float {
@@ -172,22 +160,17 @@ private fun smootherStep(t: Float): Float {
     return x * x * x * (x * (x * 6f - 15f) + 10f)
 }
 
-/**
- * The mesh colours of the local cover behind [ref], or BitChord's stock
- * purple/pink/blue/peach until (or unless) there is one.
- */
+/** The mesh colours of the local cover behind [ref], or the fallback colours until there is one. */
 @Composable
 fun rememberArtworkColors(ref: String?): MeshPalette {
     val context = LocalContext.current
-    // Started from the colours already worked out for this cover, if any: a card
-    // built again (a Library tab switch, coming back from Home) would otherwise
-    // show the fallback for a moment before its own colours came back.
+    // Starts from the cached colours, or a rebuilt card would flash the fallback first.
     var palette by remember(ref) { mutableStateOf(ref?.let(ArtworkColorCache::get) ?: MeshPalette(FallbackColors)) }
 
     LaunchedEffect(ref) {
         if (ref == null || ArtworkColorCache.get(ref) != null) return@LaunchedEffect
         val song = artSong(ref) ?: return@LaunchedEffect
-        // Palette quality is fine at thumbnail size, and it's fast.
+        // Thumbnail size is enough for a palette, and fast.
         val art = ArtCache.load(context, song, 128) ?: return@LaunchedEffect
         val bitmap = if (art.config == Bitmap.Config.HARDWARE) art.copy(Bitmap.Config.ARGB_8888, false) else art
         val found = MeshPalette(withContext(Dispatchers.Default) { paletteOf(bitmap) })
@@ -197,15 +180,20 @@ fun rememberArtworkColors(ref: String?): MeshPalette {
     return palette
 }
 
-/** Covers' mesh colours, once worked out, for as long as the app runs. Small: a few colours each. */
+/** Covers' mesh colours, kept for as long as the app runs. */
 internal object ArtworkColorCache {
-    private val cache = android.util.LruCache<String, MeshPalette>(64)
+    private val cache = LruCache<String, MeshPalette>(64)
+
     fun get(ref: String): MeshPalette? = cache.get(ref)
-    fun put(ref: String, palette: MeshPalette) { cache.put(ref, palette) }
+
+    fun put(ref: String, palette: MeshPalette) {
+        cache.put(ref, palette)
+    }
+
     fun clear() = cache.evictAll()
 }
 
-/** [this] with every colour turned [degrees] around the wheel, tone untouched. */
+/** Turns every colour [degrees] around the wheel, tone untouched. */
 fun MeshPalette.rotated(degrees: Float): MeshPalette {
     if (degrees == 0f) return this
     return MeshPalette(
@@ -218,10 +206,7 @@ fun MeshPalette.rotated(degrees: Float): MeshPalette {
     )
 }
 
-/**
- * Four mesh colours drawn from the artwork. The whole swatch list is read, and
- * any shortfall is derived from the art's own colours rather than borrowed.
- */
+/** Four mesh colours from the artwork; any shortfall is derived from the art's own colours. */
 private fun paletteOf(bitmap: Bitmap): List<Color> {
     fun swatchesOf(clearFilters: Boolean): List<Color> {
         val builder = Palette.from(bitmap).maximumColorCount(24)
@@ -232,8 +217,8 @@ private fun paletteOf(bitmap: Bitmap): List<Color> {
     }
 
     val found = swatchesOf(clearFilters = false).ifEmpty {
-        // The default filter discards near-black and near-white, which on a
-        // monochrome sleeve can be everything there is.
+        // The default filter discards near-black and near-white, which can be everything on a monochrome
+        // cover.
         swatchesOf(clearFilters = true)
     }
 
@@ -245,7 +230,7 @@ private fun paletteOf(bitmap: Bitmap): List<Color> {
     }
 }
 
-/** Drop near-duplicates, so the four blobs don't collapse into one wash. */
+/** Drops near-duplicates, so the four blobs don't collapse into one wash. */
 private fun List<Color>.distinctEnough(): List<Color> {
     val kept = mutableListOf<Color>()
     forEach { color -> if (kept.none { it.isCloseTo(color) }) kept += color }
@@ -259,7 +244,7 @@ private fun Color.isCloseTo(other: Color): Boolean {
     return hueGap < 15f && abs(a[2] - b[2]) < 0.12f
 }
 
-/** Fill the empty slots off the art itself, fanning hue and lightness out. */
+/** Fills the empty slots by fanning out the art's own hue and lightness. */
 private fun List<Color>.expandedToFour(): List<Color> {
     val out = toMutableList()
     var step = 1
@@ -277,10 +262,9 @@ private fun Color.shifted(hue: Float, lightness: Float): Color {
     return Color(ColorUtils.HSLToColor(hsl))
 }
 
-private fun Color.hsl(): FloatArray =
-    FloatArray(3).also { ColorUtils.colorToHSL(toArgb(), it) }
+private fun Color.hsl(): FloatArray = FloatArray(3).also { ColorUtils.colorToHSL(toArgb(), it) }
 
-/** Boost saturation and clamp lightness so any artwork yields a rich, non-muddy mesh. */
+/** Clamped so any artwork yields a rich mesh. */
 private fun Color.tuned(): Color {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(toArgb(), hsl)

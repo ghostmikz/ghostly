@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.media3.common.Player
 import com.ghostmikz.ghostly.data.Prefs
 import com.ghostmikz.ghostly.playback.bitperfect.BitPerfectOutput
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -11,14 +12,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * A short volume fade on play, pause and skip (Settings > Playback). It stands
- * aside while a crossfade or the sleep timer's fade owns the volume, and on
- * bit-perfect output, where the volume isn't Ghostly's to change.
+ * A short volume fade on play, pause and skip. Stands aside while a crossfade or the sleep timer
+ * owns the volume, and on bit-perfect output, where the volume isn't Ghostly's to change.
  */
 class SoftFade(private val scope: CoroutineScope, private val crossfadeBusy: () -> Boolean) {
     private var job: Job? = null
     private var target: Player? = null
-    /** What the running fade does when it reaches silence: pause or skip. */
+
+    /** Pause or skip, once the running fade reaches silence. */
     private var atSilence: (() -> Unit)? = null
     private var pausing = false
 
@@ -35,7 +36,7 @@ class SoftFade(private val scope: CoroutineScope, private val crossfadeBusy: () 
         val ms = fadeMs()
         if (ms == 0L) return now(player, play)
         if (atSilence != null && pausing && target === player) {
-            // Play pressed while a pause was fading: the pause is called off.
+            // Play pressed while a pause was fading calls the pause off.
             atSilence = null
             stop()
             rise(player, player.volume, ms)
@@ -98,13 +99,10 @@ class SoftFade(private val scope: CoroutineScope, private val crossfadeBusy: () 
         }
     }
 
-    /**
-     * False when a crossfade took over partway: the volume goes back to full
-     * then, as the crossfade expects to find it, and is the crossfade's from there.
-     */
+    /** False when a crossfade took over partway: the volume goes back to full, as the crossfade expects. */
     private suspend fun ramp(player: Player, from: Float, to: Float, ms: Long): Boolean {
         val start = SystemClock.uptimeMillis()
-        val span = (ms * kotlin.math.abs(to - from)).toLong().coerceAtLeast(1L)
+        val span = (ms * abs(to - from)).toLong().coerceAtLeast(1L)
         while (scope.isActive) {
             if (crossfadeBusy()) {
                 player.volume = 1f
@@ -124,7 +122,7 @@ class SoftFade(private val scope: CoroutineScope, private val crossfadeBusy: () 
         job = null
     }
 
-    /** The service is closing or the player is being replaced. */
+    /** Call when the service is closing or the player is being replaced. */
     fun release() {
         val pending = atSilence
         atSilence = null

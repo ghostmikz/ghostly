@@ -1,12 +1,6 @@
 // Ported from BitChord's PlayerQueue (https://github.com/kushagrasinghx/BitChord, GPLv3).
-// Ghostly is offline, so there is no AutoPlay section and no party lock; the
-// rest — sections, drag to reorder with edge scrolling, remove, clear — is
-// BitChord's.
 package com.ghostmikz.ghostly.ui
 
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -66,8 +60,12 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -77,24 +75,15 @@ import com.ghostmikz.ghostly.playback.QueueTier
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** The queue's side margin (BitChord's PLAYER_GUTTER, at the sheet's inset). */
 private val QUEUE_GUTTER = 20.dp
 
 /**
- * Swallows whatever scroll the queue list itself didn't use. The player is a
- * ModalBottomSheet, and the sheet's own nested-scroll handler reads that
- * leftover as "drag me down" — so scrolling the queue would slide the player
- * away. Consuming it here keeps the gesture inside the list.
- *
- * A downward *fling* has to be caught in the pre-phase, before the sheet sees
- * it, but only at the top of the list — otherwise the queue could never fling.
+ * Swallows whatever scroll the queue didn't use, which the ModalBottomSheet would otherwise read as
+ * a drag on itself. A downward fling has to be caught in the pre-phase, but only at the top of the
+ * list, or the queue could never fling.
  */
 internal fun keepScrollInList(listState: LazyListState) = object : NestedScrollConnection {
-    override fun onPostScroll(
-        consumed: Offset,
-        available: Offset,
-        source: NestedScrollSource,
-    ): Offset = available
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = available
 
     override suspend fun onPreFling(available: Velocity): Velocity =
         if (available.y > 0f && !listState.canScrollBackward) available else Velocity.Zero
@@ -103,21 +92,9 @@ internal fun keepScrollInList(listState: LazyListState) = object : NestedScrollC
 }
 
 /**
- * How a queue row moves when the running order changes under it.
- *
- * Placement only — the fades are off deliberately. A row Compose treats as
- * removed or inserted goes on being drawn at the slot it used to hold for as
- * long as it takes to fade, and a queue row's background is transparent: the
- * fading copy and whichever row is sliding through that slot both draw their
- * title and artist into the same few pixels, which reads as one song's name
- * printed over another's rather than as anything moving. Without the fades a
- * row that leaves is gone the moment it leaves, so movement is the only thing
- * left to see.
- *
- * Bounded rather than the default spring for a related reason: every track
- * change moves the section boundary, so the
- * newly current row and the next section's heading trade places, and a low-stiffness
- * spring is still visibly settling that trade long after the track changed.
+ * Placement only, with no fades: queue rows are transparent, so a fading row draws its title over
+ * the one sliding into its slot. A bounded tween rather than a spring, which would still be
+ * settling long after a track change.
  */
 private val QUEUE_ROW_MOTION = tween<IntOffset>(durationMillis = 200, easing = FastOutSlowInEasing)
 
@@ -145,19 +122,19 @@ internal fun Modifier.fadingEdges(): Modifier = this
         )
     }
 
-/** One track in [InlineQueue], and where it sits in the player's timeline. */
+/** A track, and where it sits in the player's timeline. */
 internal data class QueueTrack(val timelineIndex: Int, val song: Song, val key: String)
 
-/** The groups a queue row can be dragged within; a drag never leaves its own. */
+/** A drag never leaves its own section. */
 internal enum class QueueSection { USER, CONTEXT, KEEP_PLAYING }
 
-/** The queue as [InlineQueue] lists it: what's playing, then each section in running order. */
+/** What is playing, then each section in running order. */
 internal class QueueTracks(
     val nowPlaying: QueueTrack?,
     val user: List<QueueTrack>,
     val context: List<QueueTrack>,
     val history: List<QueueTrack> = emptyList(),
-    /** Albums "Keep playing" put on the end, after everything else. */
+    /** Albums "Keep playing" added to the end. */
     val keepPlaying: List<QueueTrack> = emptyList(),
 ) {
     operator fun get(section: QueueSection): List<QueueTrack> = when (section) {
@@ -179,18 +156,16 @@ internal fun splitQueue(
     showHistory: Boolean = false,
 ): QueueTracks {
     if (currentIndex !in queue.indices) return QueueTracks.EMPTY
-    // Keyed by the entry's own id, so a row keeps its identity through a reorder.
-    // Entries without one fall back to the song plus how many times it has come
-    // up so far — never its position, which changes on every swap and would end
-    // the drag.
+    // Keyed by entry id, so a row keeps its identity through a reorder. Without one, falls back to the
+    // song plus its occurrence count, never the position, which changes on every swap.
     val seen = HashMap<String, Int>()
     val occurrence = IntArray(queue.size) { i ->
         val id = queue[i].id.toString()
         seen.getOrDefault(id, 0).also { seen[id] = it + 1 }
     }
-    // A lazy list throws on a repeated key, and two rows can share an entry id;
-    // the repeat gets a suffix instead of taking the whole player down.
+    // A lazy list throws on a repeated key, and two rows can share an entry id.
     val usedKeys = HashSet<String>()
+
     fun track(index: Int, prefix: String): QueueTrack {
         val song = queue[index]
         val base = prefix + "_" + (entryIds.getOrNull(index) ?: "${song.id}#${occurrence[index]}")
@@ -203,10 +178,8 @@ internal fun splitQueue(
     val user = ArrayList<QueueTrack>()
     val context = ArrayList<QueueTrack>()
     val keepPlaying = ArrayList<QueueTrack>()
-    // "Next in queue" is the unbroken run of hand-queued rows straight after the
-    // current track; anything after the first context row is listed in play order
-    // with the context (going back to an earlier song leaves a run of queued songs
-    // behind context rows, and the panel must show what will actually play next).
+    // "Next in queue" is the unbroken run of hand-queued rows straight after the current track. Any
+    // later ones are listed with the context, in the order they will play.
     var inUserRun = true
     for (index in currentIndex + 1 until queue.size) {
         val isUser = tiers.getOrNull(index) == QueueTier.USER_QUEUE
@@ -224,25 +197,23 @@ internal fun splitQueue(
     return QueueTracks(track(currentIndex, "np"), user, context, history, keepPlaying)
 }
 
-/** Placement-only item motion; see [QUEUE_ROW_MOTION]. */
 private fun LazyItemScope.queueMotion(): Modifier =
     Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = QUEUE_ROW_MOTION)
 
-/** The live queue: BitChord's InlineQueue, in Ghostly's queue sheet or landscape column. */
 @Composable
 internal fun InlineQueue(
     queue: List<Song>,
     tiers: List<QueueTier>,
     entryIds: List<String?>,
     currentIndex: Int,
-    /** Where the context came from ("Library", an album...), for "Next from:". */
+    /** Where the context came from, for "Next from:". */
     contextTitle: String?,
     onJumpTo: (Int) -> Unit,
     onRemove: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
-    contentPadding: androidx.compose.ui.unit.Dp = QUEUE_GUTTER,
+    contentPadding: Dp = QUEUE_GUTTER,
 ) {
     val controlsLocked = false
     val listState = rememberLazyListState()
@@ -254,12 +225,13 @@ internal fun InlineQueue(
     val drag = rememberQueueDrag(listState, tracks, onMove, {})
     val nowPlaying = tracks.nowPlaying
 
-    // Keep Now playing in view; history is available by scrolling upwards.
-    // Include the entry key because trimming history can leave the index unchanged.
+    // Keep Now playing in view. The entry key is included because trimming history can leave the index
+    // unchanged.
     var hasScrolledOnce by remember { mutableStateOf(false) }
     LaunchedEffect(currentIndex, nowPlaying?.key, showHistory) {
         val nowPlayingRow = if (tracks.history.isEmpty()) 0 else tracks.history.size + 1
-        val scrolledAway = listState.firstVisibleItemIndex != nowPlayingRow || listState.firstVisibleItemScrollOffset != 0
+        val scrolledAway =
+            listState.firstVisibleItemIndex != nowPlayingRow || listState.firstVisibleItemScrollOffset != 0
         if (drag.held == null && nowPlaying != null && scrolledAway) {
             if (hasScrolledOnce) {
                 listState.animateScrollToItem(nowPlayingRow)
@@ -295,8 +267,7 @@ internal fun InlineQueue(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    // Without this the sheet treats the list's leftover scroll as a
-                    // drag on itself and slides the whole sheet away.
+                    // Without this the sheet treats the list's leftover scroll as a drag on itself.
                     .nestedScroll(keepScroll),
                 contentPadding = PaddingValues(horizontal = contentPadding),
             ) {
@@ -363,12 +334,17 @@ internal fun InlineQueue(
                             modifier = Modifier.padding(top = 16.dp, bottom = 6.dp).then(queueMotion()),
                         )
                     }
-                    queueSection(tracks.keepPlaying, QueueSection.KEEP_PLAYING, drag, controlsLocked, onJumpTo, onRemove)
+                    queueSection(
+                        tracks.keepPlaying,
+                        QueueSection.KEEP_PLAYING,
+                        drag,
+                        controlsLocked,
+                        onJumpTo,
+                        onRemove,
+                    )
                 }
             }
-            // The held row, drawn over the list where the finger is. Positioned
-            // from the finger alone, so nothing the list does underneath — a
-            // swap, a relayout, a scroll — can move it.
+            // The held row, positioned from the finger alone, so nothing the list does underneath can move it.
             drag.held?.let { held ->
                 Box(Modifier.matchParentSize().padding(horizontal = contentPadding)) {
                     InlineQueueRow(
@@ -387,10 +363,8 @@ internal fun InlineQueue(
 }
 
 /**
- * One section's rows. The row being dragged stays in the list as an invisible
- * stand-in: it keeps the gesture and trades slots with its neighbours, which
- * slide aside, while the copy the user sees is drawn over the list by
- * [InlineQueue].
+ * The dragged row stays in the list as an invisible stand-in that keeps the gesture and trades
+ * slots; [InlineQueue] draws the visible copy.
  */
 private fun LazyListScope.queueSection(
     rows: List<QueueTrack>,
@@ -403,8 +377,7 @@ private fun LazyListScope.queueSection(
     items(rows, key = { it.key }) { track ->
         val held = drag.held?.key == track.key
         if (held) {
-            // Scrolled far enough to be disposed, the row takes its gesture
-            // with it and neither drag-end callback runs — end the drag here.
+            // A row scrolled far enough to be disposed never gets a drag-end callback.
             DisposableEffect(Unit) { onDispose { drag.end(track.key) } }
         }
         InlineQueueRow(
@@ -414,9 +387,13 @@ private fun LazyListScope.queueSection(
             onRemove = { onRemove(track.timelineIndex) },
             locked = locked,
             draggable = !locked,
-            // Without a drag: TalkBack / switch access move a row one place within its section.
-            onMoveUp = rows.getOrNull(rows.indexOf(track) - 1)?.let { prev -> { drag.onMove(track.timelineIndex, prev.timelineIndex) } },
-            onMoveDown = rows.getOrNull(rows.indexOf(track) + 1)?.let { next -> { drag.onMove(track.timelineIndex, next.timelineIndex) } },
+            // Lets TalkBack and switch access move a row without a drag.
+            onMoveUp = rows.getOrNull(rows.indexOf(track) - 1)?.let { prev ->
+                { drag.onMove(track.timelineIndex, prev.timelineIndex) }
+            },
+            onMoveDown = rows.getOrNull(rows.indexOf(track) + 1)?.let { next ->
+                { drag.onMove(track.timelineIndex, next.timelineIndex) }
+            },
             onDragStart = { drag.start(track.key, section) },
             onDrag = drag::drag,
             onDragEnd = { drag.end(track.key) },
@@ -426,11 +403,7 @@ private fun LazyListScope.queueSection(
 }
 
 @Composable
-private fun QueueHeading(
-    title: String,
-    modifier: Modifier = Modifier,
-    trailing: @Composable () -> Unit = {},
-) {
+private fun QueueHeading(title: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = title,
@@ -458,30 +431,16 @@ private fun QueueClearButton(style: TextStyle, locked: Boolean, onClear: () -> U
 }
 
 /**
- * How far in from either end of the queue a held row starts scrolling the list,
- * and how fast it scrolls once it is all the way at the edge.
- *
- * The zone is a shade deeper than the 28.dp the list fades out over, so the
- * list is already moving by the time the row begins to disappear into the fade
- * rather than only once it has. The speed at the edge is about six rows a
- * second: quick enough to cross a long queue without waiting on it, slow
- * enough to still read the titles going past and stop on the right one.
+ * How far in from either end a held row starts scrolling the list. A shade deeper than the fade, so
+ * the list moves before the row disappears into it.
  */
 private val QUEUE_EDGE_SCROLL_ZONE = 40.dp
 private val QUEUE_EDGE_SCROLL_SPEED = 340.dp
 
 /**
- * The pace, in pixels a second, to scroll a list at while a row occupying
- * [top] to [bottom] is held in a viewport spanning [viewportStart] to
- * [viewportEnd] — negative towards the start of the list, positive towards its
- * end, and zero while the row is clear of both edges.
- *
- * Ramped by how far into the [zone] the row has reached, so how fast the queue
- * goes by stays the user's to choose — but from a fifth of [speed] rather than
- * from nothing, since a row just inside the zone should visibly move the list
- * instead of creeping a pixel a second until it is pushed further. A viewport
- * too short to hold the row clear of both edges at once scrolls neither way,
- * rather than picking one arbitrarily and running away with it.
+ * The pace, in pixels a second, to scroll at while a row spanning [top] to [bottom] is held;
+ * negative towards the start of the list. Ramps from a fifth of [speed] at the edge of the [zone]
+ * up to all of it. Zero when the viewport is too short to clear both edges at once.
  */
 fun edgeScrollSpeed(
     top: Float,
@@ -518,9 +477,7 @@ private fun rememberQueueDrag(
         drag.edgeZone = QUEUE_EDGE_SCROLL_ZONE.toPx()
         drag.edgeSpeed = QUEUE_EDGE_SCROLL_SPEED.toPx()
     }
-    // Held near either edge, the row scrolls the list under itself. The finger
-    // stays put, so each frame's scroll is settled as if the list had moved and
-    // the row hadn't — it swaps through the rows going past on the same terms.
+    // The finger stays put while the list scrolls, so each frame is settled as if the row hadn't moved.
     val direction = drag.autoScrollDir
     LaunchedEffect(drag, direction) {
         if (direction == 0) return@LaunchedEffect
@@ -528,10 +485,10 @@ private fun rememberQueueDrag(
             var previous = withFrameNanos { it }
             while (true) {
                 val now = withFrameNanos { it }
-                // A dropped frame paid back in full lands as a lurch, so it isn't.
+                // Paying a dropped frame back in full lands as a lurch.
                 val seconds = ((now - previous) / 1_000_000_000f).coerceAtMost(1f / 30f)
                 previous = now
-                // Nowhere left to scroll: let go of the list rather than spin.
+                // Nowhere left to scroll.
                 if (scrollBy(drag.autoScrollSpeed * seconds) == 0f) break
                 drag.scrolled()
             }
@@ -541,19 +498,14 @@ private fun rememberQueueDrag(
 }
 
 /**
- * The one drag [InlineQueue] can have at a time.
- *
- * Everything turns on [heldCenter], where the finger holds the row's centre in
- * the list's viewport. Only the finger moves it. Swaps are read off the live
- * layout against it, each sent to the player the moment the row crosses a
- * neighbour, and the row itself is drawn at [heldTop] by an overlay — never
- * from its own slot, which jumps a whole row the frame a swap lands.
+ * The one drag [InlineQueue] can have at a time. Only the finger moves [heldCenter]. Swaps are read
+ * off the live layout against it, and the row is drawn at [heldTop] by an overlay, never from its
+ * own slot, which jumps a whole row when a swap lands.
  */
 private class QueueDrag(private val listState: LazyListState) {
     var tracks = QueueTracks.EMPTY
         set(value) {
-            // The queue changed under the drag (a track change, a handoff): the slot a
-            // sent swap was to land at may never appear, so stop waiting for it.
+            // The queue changed under the drag, so the slot a sent swap was to land at may never appear.
             if (value !== field) awaiting = null
             field = value
         }
@@ -569,15 +521,15 @@ private class QueueDrag(private val listState: LazyListState) {
     var held by mutableStateOf<QueueTrack?>(null)
         private set
 
-    /** Where the held row is drawn: its top in the viewport, kept on screen. */
+    /** The held row's top in the viewport, kept on screen. */
     var heldTop by mutableFloatStateOf(0f)
         private set
 
-    /** -1, 0 or 1 — state, because it starts and stops the scroll loop. */
+    /** -1, 0 or 1. State, because it starts and stops the scroll loop. */
     var autoScrollDir by mutableIntStateOf(0)
         private set
 
-    /** Signed, px a second. Not state: only the loop reads it, once a frame. */
+    /** Signed, px a second. Not state: only the loop reads it. */
     var autoScrollSpeed = 0f
         private set
 
@@ -619,8 +571,7 @@ private class QueueDrag(private val listState: LazyListState) {
         val items = info.visibleItemsInfo
         val half = heldSize / 2f
 
-        // Stopped at the ends of its own section where those are on screen,
-        // rather than running on past them into rows it can't trade with.
+        // Stopped at the ends of its own section, where those are on screen.
         var center = heldCenter + deltaY
         rows.firstOrNull()?.let { first ->
             items.firstOrNull { it.key == first.key }?.let { center = center.coerceAtLeast(it.offset + half) }
@@ -633,12 +584,11 @@ private class QueueDrag(private val listState: LazyListState) {
         val minTop = info.viewportStartOffset.toFloat()
         heldTop = top.coerceIn(minTop, (info.viewportEndOffset - heldSize).toFloat().coerceAtLeast(minTop))
 
-        // Its slot is out of view: nothing to swap against until the list brings it back.
+        // Out of view: nothing to swap against until the list brings it back.
         val dragged = items.firstOrNull { it.key == key } ?: return setAutoScroll(0f)
         aimAutoScroll(top, key, rows)
 
-        // A swap already sent but not laid out yet — deciding another off the
-        // old layout would send the same one twice.
+        // A swap already sent but not laid out yet would otherwise be sent twice.
         awaiting?.let {
             if (dragged.index != it) return
             awaiting = null
@@ -647,13 +597,10 @@ private class QueueDrag(private val listState: LazyListState) {
             .filter { item -> item.key != key && rows.any { it.key == item.key } }
             .minByOrNull { abs(it.offset + it.size / 2f - center) }
             ?: return
-        // Half a row of overlap per swap, so a row isn't traded back and forth
-        // over a single pixel of travel.
+        // Half a row of overlap per swap, so a row isn't traded back and forth over a single pixel.
         if (abs(center - (target.offset + target.size / 2f)) > target.size / 2f) return
-        // LazyColumn keeps its place by the key of its first visible row; move
-        // that row while there's list above it and the whole list follows it
-        // along by a row. Waiting a few frames for the scroll to bring in the
-        // next row up avoids it.
+        // LazyColumn keeps its place by the key of its first visible row, so moving that row would drag the
+        // whole list along.
         if (target.index == listState.firstVisibleItemIndex && listState.canScrollBackward) return
         val from = rows.firstOrNull { it.key == key }?.timelineIndex ?: return
         val to = rows.firstOrNull { it.key == target.key }?.timelineIndex ?: return
@@ -661,7 +608,7 @@ private class QueueDrag(private val listState: LazyListState) {
         awaiting = target.index
     }
 
-    /** Only while there's a row that way to trade with, and list left to scroll. */
+    /** Only while there is a row that way to trade with, and list left to scroll. */
     private fun aimAutoScroll(top: Float, key: String, rows: List<QueueTrack>) {
         val info = listState.layoutInfo
         val speed = edgeScrollSpeed(
@@ -699,9 +646,9 @@ private fun InlineQueueRow(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
     locked: Boolean = false,
-    /** Shows the handle; drags on it go to the callbacks below. */
+    /** Shows the handle. */
     draggable: Boolean = false,
-    /** The copy drawn under the finger while the row is being moved. */
+    /** The copy drawn under the finger. */
     lifted: Boolean = false,
     onDragStart: () -> Unit = {},
     onDrag: (Float) -> Unit = {},
@@ -714,8 +661,7 @@ private fun InlineQueueRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(if (lifted) Color.White.copy(alpha = 0.06f) else Color.Transparent)
-            // Disabled rather than ignored: a tap that ripples and then does
-            // nothing reads as the app having missed it.
+            // Disabled rather than ignored: a tap that ripples and does nothing reads as broken.
             .clickable(enabled = !locked, onClick = onClick)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -729,12 +675,21 @@ private fun InlineQueueRow(
                     .size(20.dp)
                     .semantics {
                         customActions = listOfNotNull(
-                            onMoveUp?.let { m -> CustomAccessibilityAction("Move up") { m(); true } },
-                            onMoveDown?.let { m -> CustomAccessibilityAction("Move down") { m(); true } },
+                            onMoveUp?.let { move ->
+                                CustomAccessibilityAction("Move up") {
+                                    move()
+                                    true
+                                }
+                            },
+                            onMoveDown?.let { move ->
+                                CustomAccessibilityAction("Move down") {
+                                    move()
+                                    true
+                                }
+                            },
                         )
                     }
-                    // The glyph sits well inset in its own box; this pulls it
-                    // back to the row's edge.
+                    // Pulls the inset glyph back to the row's edge.
                     .offset(x = (-4).dp)
                     .pointerInput(Unit) {
                         detectDragGestures(

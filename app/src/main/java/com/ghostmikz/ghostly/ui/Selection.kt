@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
@@ -48,7 +50,7 @@ import com.ghostmikz.ghostly.data.Song
 import com.ghostmikz.ghostly.ui.icons.BitChordIcons
 
 /** True while the player or a Replay story covers the page, so Back belongs to them. */
-val LocalPageCovered = androidx.compose.runtime.compositionLocalOf { false }
+val LocalPageCovered = compositionLocalOf { false }
 
 /** The songs picked on one list, by id. Empty means the list isn't selecting. */
 @Stable
@@ -58,17 +60,30 @@ class SongSelection(initial: Set<Long> = emptySet()) {
     val active: Boolean get() = ids.isNotEmpty()
 
     fun contains(id: Long) = id in ids
-    fun toggle(id: Long) { ids = if (id in ids) ids - id else ids + id }
-    fun clear() { ids = emptySet() }
-    fun selectAll(songs: List<Song>) { ids = songs.mapTo(HashSet()) { it.id } }
-    fun invert(songs: List<Song>) { ids = songs.mapNotNullTo(HashSet()) { s -> s.id.takeIf { it !in ids } } }
-    /** Drops picks that left the list (hidden, removed, filtered out by a search). */
+
+    fun toggle(id: Long) {
+        ids = if (id in ids) ids - id else ids + id
+    }
+
+    fun clear() {
+        ids = emptySet()
+    }
+
+    fun selectAll(songs: List<Song>) {
+        ids = songs.mapTo(HashSet()) { it.id }
+    }
+
+    fun invert(songs: List<Song>) {
+        ids = songs.mapNotNullTo(HashSet()) { song -> song.id.takeIf { it !in ids } }
+    }
+
+    /** Drops picks that left the list. */
     fun keepOnly(songs: List<Song>) {
         val present = songs.mapTo(HashSet()) { it.id }
         if (!present.containsAll(ids)) ids = ids.filterTo(HashSet()) { it in present }
     }
 
-    /** The picked songs, in the list's order. */
+    /** In the list's order. */
     fun picked(songs: List<Song>): List<Song> = songs.filter { it.id in ids }
 
     companion object {
@@ -79,7 +94,6 @@ class SongSelection(initial: Set<Long> = emptySet()) {
 @Composable
 fun rememberSongSelection(): SongSelection = rememberSaveable(saver = SongSelection.Saver) { SongSelection() }
 
-/** The round tick at the end of a row while selecting. */
 @Composable
 fun PickedMark(picked: Boolean) {
     val shape = CircleShape
@@ -93,15 +107,13 @@ fun PickedMark(picked: Boolean) {
     }
 }
 
-/**
- * The bar that floats over a song list while songs are picked: how many, Select
- * all / Invert, and what to do with them. Back clears the selection.
- */
+/** Floats over a song list while songs are picked. Back clears the selection. */
 @Composable
 fun BoxScope.SelectionBar(selection: SongSelection, songs: List<Song>, actions: LibraryActions, bottomPad: Dp) {
     BackHandler(enabled = selection.active && !LocalPageCovered.current) { selection.clear() }
     LaunchedEffect(songs) { selection.keepOnly(songs) }
     val count = selection.ids.size
+
     fun done(run: (List<Song>) -> Unit) {
         val picked = selection.picked(songs)
         selection.clear()
@@ -117,33 +129,50 @@ fun BoxScope.SelectionBar(selection: SongSelection, songs: List<Song>, actions: 
             Modifier.fillMaxWidth().shadow(12.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp))
                 .background(GhostlyColors.Card).padding(bottom = 8.dp),
         ) {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { selection.clear() }) { Icon(Icons.Rounded.Close, "Cancel", tint = GhostlyColors.Text) }
+            Row(
+                Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { selection.clear() }) {
+                    Icon(Icons.Rounded.Close, "Cancel", tint = GhostlyColors.Text)
+                }
                 Text(
-                    if (count == 1) "1 song" else "$count songs", color = GhostlyColors.Text,
-                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+                    if (count == 1) "1 song" else "$count songs",
+                    color = GhostlyColors.Text,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
                 )
                 SmallTextButton("All") { selection.selectAll(songs) }
                 SmallTextButton("Invert") { selection.invert(songs) }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
                 BarAction(BitChordIcons.Queue, "Play next") {
-                    done { actions.playNextAll(it); QueueNotice.show(if (it.size == 1) "Song will play next" else "${it.size} songs will play next") }
+                    done {
+                        actions.playNextAll(it)
+                        QueueNotice.show(if (it.size == 1) "Song will play next" else "${it.size} songs will play next")
+                    }
                 }
                 BarAction(BitChordIcons.Plus, "Playlist") { done { actions.addToPlaylist(it) } }
                 BarAction(BitChordIcons.Star, "Like") {
                     done {
-                        val r = Playlists.add(setOf(Playlists.LIKED_ID), it.map { s -> s.id })
-                        QueueNotice.show(if (r.added > 0) "Added to Liked" else "Already in Liked")
+                        val result = Playlists.add(setOf(Playlists.LIKED_ID), it.map { song -> song.id })
+                        QueueNotice.show(if (result.added > 0) "Added to Liked" else "Already in Liked")
                     }
                 }
                 actions.removeFromPlaylist?.let { remove ->
                     BarAction(Icons.Rounded.RemoveCircleOutline, "Remove") {
-                        done { picked -> picked.forEach(remove); QueueNotice.show("Removed from playlist") }
+                        done { picked ->
+                            picked.forEach(remove)
+                            QueueNotice.show("Removed from playlist")
+                        }
                     }
                 }
                 BarAction(Icons.Rounded.VisibilityOff, "Hide") {
-                    done { actions.hide(it); QueueNotice.show(if (it.size == 1) "Song hidden" else "${it.size} songs hidden") }
+                    done {
+                        actions.hide(it)
+                        QueueNotice.show(if (it.size == 1) "Song hidden" else "${it.size} songs hidden")
+                    }
                 }
             }
         }
@@ -153,13 +182,19 @@ fun BoxScope.SelectionBar(selection: SongSelection, songs: List<Song>, actions: 
 @Composable
 private fun SmallTextButton(text: String, onClick: () -> Unit) {
     Text(
-        text, color = GhostlyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        text,
+        color = GhostlyColors.Text,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClick).padding(
+            horizontal = 12.dp,
+            vertical = 8.dp,
+        ),
     )
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.BarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun RowScope.BarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     Column(
         Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

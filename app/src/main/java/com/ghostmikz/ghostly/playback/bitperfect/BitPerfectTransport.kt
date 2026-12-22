@@ -12,16 +12,9 @@ package com.ghostmikz.ghostly.playback.bitperfect
 import java.nio.ByteBuffer
 
 /**
- * One exclusive, mixer-free output opened at a track's own rate and channel
- * count, or at the closest the DAC offers when it cannot take the track's own;
- * [sampleRate] and [validBits] say which. [BitPerfectAudioSink] owns exactly
- * one at a time and drives it from the playback thread; nothing here
- * resamples, mixes or applies gain.
- *
- * Every call except [release] may throw [BitPerfectTransportException] once
- * the route is lost. The sink turns that into a recoverable Media3 error, so
- * the player rebuilds its output rather than carrying on into a device that
- * is no longer the one this stream was verified against.
+ * One exclusive, mixer-free output, opened at a track's own format or the closest the DAC offers;
+ * [sampleRate] and [validBits] say which. Driven from the playback thread. Every call except
+ * [release] may throw [BitPerfectTransportException] once the route is lost.
  */
 internal interface BitPerfectTransport {
     /** Which of the three output paths this is, for status and logs. */
@@ -59,10 +52,8 @@ internal interface BitPerfectTransport {
 }
 
 /**
- * [releasesWhenIdle]: whether a long pause should hand the device back. The
- * mixer path is an AudioTrack, which Android puts into standby by itself; the
- * other two hold the DAC, and the USB one a worker thread, for as long as they
- * stay open.
+ * [releasesWhenIdle] is whether a long pause should hand the device back. Android puts the mixer
+ * path into standby by itself; the other two hold the DAC while they stay open.
  */
 internal enum class BitPerfectDriver(val label: String, val releasesWhenIdle: Boolean) {
     ANDROID_MIXER("Android bit-perfect mixer", releasesWhenIdle = false),

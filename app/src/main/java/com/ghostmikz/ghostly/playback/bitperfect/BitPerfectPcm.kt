@@ -17,19 +17,10 @@ import java.nio.ByteOrder
 import kotlin.math.round
 
 /**
- * Lossless PCM representation changes only: no gain, dithering or resampling.
- *
- * Mornye decodes FLAC and WAV itself, so its integer samples arrive here
- * untouched. Ours come out of Media3's decoders, and those hand a 24-bit FLAC
- * over as float — `c2.android.flac.decoder` and the FFmpeg renderer emit only
- * 16-bit or float, and float is the one that carries 24 bits. Float input is
- * therefore taken back to the integer it was made from. Two scalings reach
- * this point: the decoders' exact `x / 2^23`, and Media3's own
- * `ToFloatPcmAudioProcessor`, which multiplies by `1 / 0x7FFFFFFF`. Both
- * leave the original 24-bit value within a quarter of one step of the
- * reconstruction below, so rounding recovers it, and [convert] confirms that
- * by re-deriving the float both ways. A float that matches neither came from
- * a lossy decoder or from processing, and is reported as not exact.
+ * Lossless PCM representation changes only: no gain, dithering or resampling. Android's decoders
+ * hand over 24-bit samples as float, so they are taken back to the integers they were made from.
+ * Two scalings are known: `x / 2^23` from the decoders, and `1 / 0x7FFFFFFF` from Media3's
+ * `ToFloatPcmAudioProcessor`. A float that matches neither is reported as not exact.
  */
 @OptIn(UnstableApi::class)
 internal object BitPerfectPcm {
@@ -51,11 +42,8 @@ internal object BitPerfectPcm {
         outputBits(sourceBits, supported) ?: supported.filter { it in INTEGER_BITS }.maxOrNull()
 
     /**
-     * The rates to try for a track of [source] Hz, best first, out of those
-     * [offered]. Its own rate; then a multiple of it, which keeps everything;
-     * then the highest below it in the same family, whose ratio is the
-     * simplest to convert; then the other family, nearest above before highest
-     * below, since going up loses nothing.
+     * The rates to try for a track of [source] Hz, best first: its own, a multiple of it, the highest
+     * below it in the same family, then the other family, nearest above first.
      */
     fun rankRates(source: Int, offered: Collection<Int>): List<Int> {
         fun family(rate: Int) = rate % 11025 == 0
@@ -75,9 +63,8 @@ internal object BitPerfectPcm {
     }
 
     /**
-     * How many bits an output needs to carry [encoding] without loss, or null
-     * when no integer output can. Float is taken as 24-bit: that is what every
-     * lossless float this app produces holds, and [convert] checks it.
+     * How many bits an output needs to carry [encoding] without loss, or null when no integer output
+     * can. Float is taken as 24-bit, which [convert] checks.
      */
     fun sourceBits(encoding: Int): Int? = when (encoding) {
         C.ENCODING_PCM_16BIT, C.ENCODING_PCM_16BIT_BIG_ENDIAN -> 16
@@ -94,19 +81,10 @@ internal object BitPerfectPcm {
     }
 
     /**
-     * Writes as many whole frames of [input] as fit in [output], as
-     * little-endian integer PCM of [outputBits]. Both buffers advance by what
-     * was converted. Returns false when any converted sample could not be
-     * carried exactly; it is then rounded and clamped instead of rejected, so
-     * playback continues and the caller can say so.
+     * Writes as many whole frames of [input] as fit in [output], as little-endian integer PCM of
+     * [outputBits]. Returns false when any sample had to be rounded.
      */
-    fun convert(
-        input: ByteBuffer,
-        encoding: Int,
-        channelCount: Int,
-        outputBits: Int,
-        output: ByteBuffer,
-    ): Boolean {
+    fun convert(input: ByteBuffer, encoding: Int, channelCount: Int, outputBits: Int, output: ByteBuffer): Boolean {
         val inBytes = bytesPerSample(encoding)
         val outBytes = outputBits / 8
         val sourceBits = requireNotNull(sourceBits(encoding)) { "Unsupported PCM encoding $encoding" }
@@ -122,7 +100,9 @@ internal object BitPerfectPcm {
             // Left-aligned in 32 bits, so every source depth shares one writer.
             val sample = when (inBytes) {
                 2 -> input.short.toInt() shl 16
+
                 3 -> read24(input, isBigEndian(encoding)) shl 8
+
                 4 -> if (encoding == C.ENCODING_PCM_FLOAT) {
                     val value = input.float
                     val recovered = recover24(value)
@@ -131,6 +111,7 @@ internal object BitPerfectPcm {
                 } else {
                     input.int
                 }
+
                 else -> error("Unsupported PCM encoding $encoding")
             }
             putSample(output, sample, outputBits)
@@ -142,11 +123,13 @@ internal object BitPerfectPcm {
     internal fun putSample(output: ByteBuffer, sample: Int, outputBits: Int) {
         when (outputBits) {
             16 -> output.putShort((sample shr 16).toShort())
+
             24 -> {
                 output.put((sample shr 8).toByte())
                 output.put((sample shr 16).toByte())
                 output.put((sample shr 24).toByte())
             }
+
             else -> output.putInt(sample)
         }
     }
@@ -154,7 +137,9 @@ internal object BitPerfectPcm {
     /** The next sample of [input], which must already be in [byteOrder], at a scale of ±1. */
     internal fun readNormalized(input: ByteBuffer, encoding: Int): Double = when (bytesPerSample(encoding)) {
         2 -> input.short / 32_768.0
+
         3 -> read24(input, isBigEndian(encoding)) / 8_388_608.0
+
         else -> if (encoding == C.ENCODING_PCM_FLOAT) {
             input.float.toDouble().takeUnless(Double::isNaN) ?: 0.0
         } else {
@@ -173,14 +158,12 @@ internal object BitPerfectPcm {
     }
 
     /** Whether [value] is exactly what either known scaling makes of [sample]. */
-    internal fun isExact24(value: Float, sample: Int): Boolean =
-        value == sample / 8_388_608f ||
-            value == (MEDIA3_FLOAT_FACTOR * (sample shl 8)).toFloat()
+    internal fun isExact24(value: Float, sample: Int): Boolean = value == sample / 8_388_608f ||
+        value == (MEDIA3_FLOAT_FACTOR * (sample shl 8)).toFloat()
 
-    private fun isBigEndian(encoding: Int): Boolean =
-        encoding == C.ENCODING_PCM_16BIT_BIG_ENDIAN ||
-            encoding == C.ENCODING_PCM_24BIT_BIG_ENDIAN ||
-            encoding == C.ENCODING_PCM_32BIT_BIG_ENDIAN
+    private fun isBigEndian(encoding: Int): Boolean = encoding == C.ENCODING_PCM_16BIT_BIG_ENDIAN ||
+        encoding == C.ENCODING_PCM_24BIT_BIG_ENDIAN ||
+        encoding == C.ENCODING_PCM_32BIT_BIG_ENDIAN
 
     private fun read24(input: ByteBuffer, bigEndian: Boolean): Int {
         val a = input.get().toInt() and 255

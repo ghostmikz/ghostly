@@ -8,15 +8,15 @@ plugins {
     id("androidx.baselineprofile")
 }
 
-// Last.fm API key + secret, kept out of git in local.properties (same as BitChord).
+// Last.fm API key + secret, kept out of git in local.properties.
 // Get them at https://www.last.fm/api/account/create
 val localProps = Properties().apply {
-    val f = rootProject.file("local.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
 }
-fun prop(name: String): String =
-    (localProps.getProperty(name) ?: System.getenv(name) ?: "").trim()
-        .replace("\\", "\\\\").replace("\"", "\\\"")
+
+fun prop(name: String): String = (localProps.getProperty(name) ?: System.getenv(name) ?: "").trim()
+    .replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     namespace = "com.ghostmikz.ghostly"
@@ -42,15 +42,14 @@ android {
         }
     }
 
-    // The release key lives outside the repo; its path and passwords come from
-    // local.properties (or the environment). Without them, release builds fall
-    // back to the debug key so anyone can still build and install.
+    // Release builds fall back to the debug key, so anyone can still build and install.
     val releaseStore = localProps.getProperty("RELEASE_STORE_FILE") ?: System.getenv("RELEASE_STORE_FILE")
     signingConfigs {
         if (releaseStore != null && file(releaseStore).exists()) {
             create("release") {
                 storeFile = file(releaseStore)
-                storePassword = localProps.getProperty("RELEASE_STORE_PASSWORD") ?: System.getenv("RELEASE_STORE_PASSWORD")
+                storePassword =
+                    localProps.getProperty("RELEASE_STORE_PASSWORD") ?: System.getenv("RELEASE_STORE_PASSWORD")
                 keyAlias = localProps.getProperty("RELEASE_KEY_ALIAS") ?: System.getenv("RELEASE_KEY_ALIAS")
                 keyPassword = localProps.getProperty("RELEASE_KEY_PASSWORD") ?: System.getenv("RELEASE_KEY_PASSWORD")
             }
@@ -84,7 +83,7 @@ kotlin {
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
-    // Same as BitChord: a newer foundation (pulls Compose UI 1.10) for the vendored glass library.
+    // Newer than the BOM's, for the vendored glass library.
     implementation("androidx.compose.foundation:foundation:1.10.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")

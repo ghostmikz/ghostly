@@ -32,14 +32,10 @@ import com.ghostmikz.ghostly.ui.backdrop.internal.ShapeProvider
 import com.ghostmikz.ghostly.ui.backdrop.internal.clipOutline
 import com.ghostmikz.ghostly.ui.backdrop.isRenderEffectSupported
 
-internal class InnerShadowElement(
-    val shapeProvider: ShapeProvider,
-    val shadow: () -> InnerShadow?
-) : ModifierNodeElement<InnerShadowNode>() {
+internal class InnerShadowElement(val shapeProvider: ShapeProvider, val shadow: () -> InnerShadow?) :
+    ModifierNodeElement<InnerShadowNode>() {
 
-    override fun create(): InnerShadowNode {
-        return InnerShadowNode(shapeProvider, shadow)
-    }
+    override fun create(): InnerShadowNode = InnerShadowNode(shapeProvider, shadow)
 
     override fun update(node: InnerShadowNode) {
         node.shapeProvider = shapeProvider
@@ -70,10 +66,9 @@ internal class InnerShadowElement(
     }
 }
 
-internal class InnerShadowNode(
-    var shapeProvider: ShapeProvider,
-    var shadow: () -> InnerShadow?
-) : DrawModifierNode, Modifier.Node() {
+internal class InnerShadowNode(var shapeProvider: ShapeProvider, var shadow: () -> InnerShadow?) :
+    Modifier.Node(),
+    DrawModifierNode {
 
     override val shouldAutoInvalidate: Boolean = false
 

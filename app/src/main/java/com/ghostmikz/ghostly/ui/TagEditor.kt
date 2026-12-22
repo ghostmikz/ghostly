@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.dp
 import com.ghostmikz.ghostly.data.Song
 import com.ghostmikz.ghostly.data.TagWriter
 import com.ghostmikz.ghostly.data.TagWriter.Field
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 
 /**
@@ -43,16 +46,17 @@ import kotlinx.coroutines.launch
 object TagEditing {
     var song by mutableStateOf<Song?>(null)
         private set
+
     /** The file's tags as read, or null while they are being read. */
     var original by mutableStateOf<Map<Field, String>?>(null)
     val values = mutableStateMapOf<Field, String>()
     var saving by mutableStateOf(false)
 
-    fun open(s: Song) {
+    fun open(newSong: Song) {
         values.clear()
         original = null
         saving = false
-        song = s
+        song = newSong
     }
 
     fun close() {
@@ -61,8 +65,14 @@ object TagEditing {
 }
 
 private val LABELS = listOf(
-    Field.TITLE to "Title", Field.ARTIST to "Artist", Field.ALBUM to "Album", Field.ALBUM_ARTIST to "Album artist",
-    Field.TRACK to "Track", Field.DISC to "Disc", Field.GENRE to "Genre", Field.YEAR to "Year",
+    Field.TITLE to "Title",
+    Field.ARTIST to "Artist",
+    Field.ALBUM to "Album",
+    Field.ALBUM_ARTIST to "Album artist",
+    Field.TRACK to "Track",
+    Field.DISC to "Disc",
+    Field.GENRE to "Genre",
+    Field.YEAR to "Year",
 )
 
 private val NUMBERS = setOf(Field.TRACK, Field.DISC, Field.YEAR)
@@ -83,19 +93,29 @@ fun TagEditorHost() {
         values.putAll(read)
         TagEditing.original = read
     }
+
     fun close() = TagEditing.close()
+
     fun changes(): Map<Field, String> {
         val before = original ?: return emptyMap()
         return LABELS.map { it.first }.filter { (values[it] ?: "").trim() != (before[it] ?: "").trim() }
             .associateWith { (values[it] ?: "").trim() }
     }
     val grant = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        if (result.resultCode != Activity.RESULT_OK) { TagEditing.saving = false; return@rememberLauncherForActivityResult }
+        if (result.resultCode !=
+            Activity.RESULT_OK
+        ) {
+            TagEditing.saving = false
+            return@rememberLauncherForActivityResult
+        }
         val edits = changes()
-        if (edits.isEmpty()) { TagEditing.saving = false; return@rememberLauncherForActivityResult }
+        if (edits.isEmpty()) {
+            TagEditing.saving = false
+            return@rememberLauncherForActivityResult
+        }
         // Not the screen's scope: a write started must finish even if the screen is rebuilt.
-        @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
-        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+        @OptIn(DelicateCoroutinesApi::class)
+        GlobalScope.launch(Dispatchers.Main) {
             val ok = TagWriter.save(context.applicationContext, song, edits)
             QueueNotice.show(if (ok) "Tags saved" else "Could not change this file")
             TagEditing.saving = false
@@ -104,7 +124,8 @@ fun TagEditorHost() {
     }
 
     AlertDialog(
-        onDismissRequest = { if (!saving) close() }, containerColor = GhostlyColors.Card,
+        onDismissRequest = { if (!saving) close() },
+        containerColor = GhostlyColors.Card,
         title = { Text("Edit tags", color = GhostlyColors.Text) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -112,26 +133,45 @@ fun TagEditorHost() {
                     Text("Reading the file...", color = GhostlyColors.TextSecondary)
                 } else {
                     @Composable
-                    fun field(f: Field, label: String, modifier: Modifier = Modifier.fillMaxWidth()) = OutlinedTextField(
-                        value = values[f] ?: "",
-                        onValueChange = { v -> values[f] = if (f in NUMBERS) v.filter(Char::isDigit).take(4) else v },
-                        label = { Text(label) }, singleLine = true, modifier = modifier, enabled = !saving,
-                        keyboardOptions = if (f in NUMBERS) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = GhostlyColors.Text, cursorColor = GhostlyColors.Text,
-                            focusedLabelColor = GhostlyColors.Text, unfocusedLabelColor = GhostlyColors.TextSecondary,
-                            focusedTextColor = GhostlyColors.Text, unfocusedTextColor = GhostlyColors.Text,
-                        ),
-                    )
-                    LABELS.filter { it.first !in NUMBERS && it.first != Field.GENRE }.forEach { (f, label) -> field(f, label) }
+                    fun field(target: Field, label: String, modifier: Modifier = Modifier.fillMaxWidth()) =
+                        OutlinedTextField(
+                            value = values[target] ?: "",
+                            onValueChange = { v ->
+                                values[target] = if (target in NUMBERS) v.filter(Char::isDigit).take(4) else v
+                            },
+                            label = { Text(label) },
+                            singleLine = true,
+                            modifier = modifier,
+                            enabled = !saving,
+                            keyboardOptions = if (target in
+                                NUMBERS
+                            ) {
+                                KeyboardOptions(keyboardType = KeyboardType.Number)
+                            } else {
+                                KeyboardOptions.Default
+                            },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = GhostlyColors.Text,
+                                cursorColor = GhostlyColors.Text,
+                                focusedLabelColor = GhostlyColors.Text,
+                                unfocusedLabelColor = GhostlyColors.TextSecondary,
+                                focusedTextColor = GhostlyColors.Text,
+                                unfocusedTextColor = GhostlyColors.Text,
+                            ),
+                        )
+                    LABELS.filter { it.first !in NUMBERS && it.first != Field.GENRE }.forEach { (f, label) ->
+                        field(f, label)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         field(Field.TRACK, "Track", Modifier.weight(1f))
                         field(Field.DISC, "Disc", Modifier.weight(1f))
                         field(Field.YEAR, "Year", Modifier.weight(1f))
                     }
                     field(Field.GENRE, "Genre")
-                    Text("Ghostly changes the file itself, so other apps see the new tags too.",
-                        color = GhostlyColors.TextSecondary)
+                    Text(
+                        "Ghostly changes the file itself, so other apps see the new tags too.",
+                        color = GhostlyColors.TextSecondary,
+                    )
                 }
             }
         },
@@ -139,7 +179,10 @@ fun TagEditorHost() {
             TextButton(
                 enabled = original != null && !saving && (values[Field.TITLE] ?: "").isNotBlank(),
                 onClick = {
-                    if (changes().isEmpty()) { close(); return@TextButton }
+                    if (changes().isEmpty()) {
+                        close()
+                        return@TextButton
+                    }
                     TagEditing.saving = true
                     // Android asks the user before an app may change a file it didn't make.
                     val request = MediaStore.createWriteRequest(context.contentResolver, listOf(song.uri))
@@ -147,6 +190,8 @@ fun TagEditorHost() {
                 },
             ) { Text(if (saving) "Saving..." else "Save", color = GhostlyColors.Text) }
         },
-        dismissButton = { TextButton(enabled = !saving, onClick = { close() }) { Text("Cancel", color = GhostlyColors.TextSecondary) } },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = { close() }) { Text("Cancel", color = GhostlyColors.TextSecondary) }
+        },
     )
 }

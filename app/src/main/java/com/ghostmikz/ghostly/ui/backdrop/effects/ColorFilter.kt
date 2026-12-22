@@ -14,13 +14,13 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ColorMatrixColorFilter
 import com.ghostmikz.ghostly.ui.backdrop.BackdropEffectScope
-import com.ghostmikz.ghostly.ui.backdrop.internal.ColorFilterEffect
+import com.ghostmikz.ghostly.ui.backdrop.internal.colorFilterEffect
 import com.ghostmikz.ghostly.ui.backdrop.isRenderEffectSupported
 
 fun BackdropEffectScope.colorFilter(colorFilter: ColorFilter) {
     if (!isRenderEffectSupported()) return
 
-    renderEffect = ColorFilterEffect(renderEffect, colorFilter)
+    renderEffect = colorFilterEffect(renderEffect, colorFilter)
 }
 
 fun BackdropEffectScope.opacity(@FloatRange(from = 0.0, to = 1.0) alpha: Float) {
@@ -29,17 +29,13 @@ fun BackdropEffectScope.opacity(@FloatRange(from = 0.0, to = 1.0) alpha: Float) 
             1f, 0f, 0f, 0f, 0f,
             0f, 1f, 0f, 0f, 0f,
             0f, 0f, 1f, 0f, 0f,
-            0f, 0f, 0f, alpha, 0f
-        )
+            0f, 0f, 0f, alpha, 0f,
+        ),
     )
     colorFilter(ColorMatrixColorFilter(colorMatrix))
 }
 
-fun BackdropEffectScope.colorControls(
-    brightness: Float = 0f,
-    contrast: Float = 1f,
-    saturation: Float = 1f
-) {
+fun BackdropEffectScope.colorControls(brightness: Float = 0f, contrast: Float = 1f, saturation: Float = 1f) {
     if (brightness == 0f && contrast == 1f && saturation == 1f) {
         return
     }
@@ -50,7 +46,7 @@ fun BackdropEffectScope.colorControls(
 private fun colorControlsColorFilter(
     brightness: Float = 0f,
     contrast: Float = 1f,
-    saturation: Float = 1f
+    saturation: Float = 1f,
 ): ColorFilter {
     val invSat = 1f - saturation
     val r = 0.213f * invSat
@@ -71,8 +67,8 @@ private fun colorControlsColorFilter(
             cr + cs, cg, cb, 0f, t,
             cr, cg + cs, cb, 0f, t,
             cr, cg, cb + cs, 0f, t,
-            0f, 0f, 0f, 1f, 0f
-        )
+            0f, 0f, 0f, 1f, 0f,
+        ),
     )
     return ColorMatrixColorFilter(colorMatrix)
 }

@@ -10,11 +10,16 @@
 package com.ghostmikz.ghostly.playback.bitperfect
 
 import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
-import com.ghostmikz.ghostly.data.Prefs
 import com.ghostmikz.ghostly.data.BitPerfectMode
+import com.ghostmikz.ghostly.data.Prefs
 import com.ghostmikz.ghostly.playback.bitperfect.usb.UsbDirectDevices
 import com.ghostmikz.ghostly.playback.bitperfect.usb.UsbDirectTransport
 import com.ghostmikz.ghostly.playback.bitperfect.usb.UsbVolume
@@ -24,7 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** What a [BitPerfectAudioSink] asks of [BitPerfectOutput], kept narrow so a test can stand in for it. */
+/** What a [BitPerfectAudioSink] asks of [BitPerfectOutput], so a test can stand in for it. */
 internal interface BitPerfectOutputs {
     fun canOpen(sampleRate: Int, channels: Int, sourceBits: Int, requester: Any): Boolean
 
@@ -43,17 +48,10 @@ internal interface BitPerfectOutputs {
 }
 
 /**
- * Process-wide owner of the one exclusive output.
- *
- * Both crossfade players build a [BitPerfectAudioSink], but a DAC opened
- * bit-perfect has room for a single stream: Android's bit-perfect mixer
- * mutes everything else, and a claimed USB interface belongs to one handle.
- * Whichever sink opens first holds it until it releases; the other is told
- * no and stays on the ordinary path.
- *
- * A route that refused to open is remembered until the attached device, the
- * selected mode or [Prefs.convertForLimitedDac] changes, so a track that
- * keeps failing is not retried on every buffer.
+ * Process-wide owner of the one exclusive output. Both crossfade players build a
+ * [BitPerfectAudioSink], but a DAC has room for a single stream, so whichever opens first holds it.
+ * A route that refused to open is remembered until the device, the mode or
+ * [Prefs.convertForLimitedDac] changes, so it isn't retried on every buffer.
  */
 internal object BitPerfectOutput {
 
@@ -71,10 +69,7 @@ internal object BitPerfectOutput {
         val sourceRateHz: Int = 0,
         /** False once any sample of the current track had to be rounded. */
         val exact: Boolean = true,
-        /**
-         * The DAC can't take this track as it is, so it is being converted to
-         * the best format the DAC has. Never [exact]: check this one first.
-         */
+        /** The track is being converted to the best format the DAC has. Never [exact], so check this first. */
         val dacLimited: Boolean = false,
         /** Why the last attempt fell back to normal output, if it did. */
         val fallbackReason: String? = null,
@@ -86,12 +81,8 @@ internal object BitPerfectOutput {
     private val _ready = MutableStateFlow(false)
 
     /**
-     * Whether the selected mode has its device attached, so lossless tracks
-     * will be going to the exclusive output: a USB DAC for either USB mode,
-     * wired headphones for the built-in DAC. What settings fade and what
-     * stops asking for Dolby Atmos follow this, not the bare mode — with the
-     * mode on and nothing plugged in, everything plays as normal and should
-     * look it.
+     * Whether the selected mode has its device attached. Settings follow this rather than the mode,
+     * since with nothing plugged in everything plays as normal.
      */
     val ready: StateFlow<Boolean> = _ready.asStateFlow()
 
@@ -104,11 +95,12 @@ internal object BitPerfectOutput {
         watching = true
         val app = context.applicationContext
         app.getSystemService(AudioManager::class.java)?.registerAudioDeviceCallback(
-            object : android.media.AudioDeviceCallback() {
-                override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) = refreshReady(app)
-                override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) = refreshReady(app)
+            object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = refreshReady(app)
+
+                override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = refreshReady(app)
             },
-            android.os.Handler(android.os.Looper.getMainLooper()),
+            Handler(Looper.getMainLooper()),
         )
         refreshReady(app)
     }
@@ -117,14 +109,18 @@ internal object BitPerfectOutput {
         val audio = context.getSystemService(AudioManager::class.java)
         val attached = when (Prefs.bitPerfectMode.value) {
             BitPerfectMode.OFF -> false
+
             BitPerfectMode.USB_ANDROID ->
                 Build.VERSION.SDK_INT >= 34 && audio?.let(MixerTransport::usbDevice) != null
+
             // Android's own driver lets go of the DAC while this one streams,
             // so it is looked for as a USB device, not an audio output.
             BitPerfectMode.USB_DIRECT ->
                 UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice) != null
-            BitPerfectMode.DAP_EXCLUSIVE -> Build.VERSION.SDK_INT >= 27 &&
-                audio?.let(ExclusiveTransport::wiredOutput) != null
+
+            BitPerfectMode.DAP_EXCLUSIVE ->
+                Build.VERSION.SDK_INT >= 27 &&
+                    audio?.let(ExclusiveTransport::wiredOutput) != null
         }
         this.attached = attached
         recomputeReady()
@@ -133,10 +129,8 @@ internal object BitPerfectOutput {
     @Volatile private var attached = false
 
     /**
-     * Re-derived whenever any of its inputs moves — the mode, the attached
-     * device, or the output opening and closing — rather than only on device
-     * events. Computed once at the moment the mode went off, it caught the
-     * stream that was still closing and stayed true with the mode off.
+     * Re-derived whenever the mode, the device or the output changes; device events alone would miss a
+     * stream still closing.
      */
     private fun recomputeReady() {
         _ready.value = Prefs.bitPerfectMode.value != BitPerfectMode.OFF &&
@@ -180,16 +174,13 @@ internal object BitPerfectOutput {
         }
     }
 
-    /**
-     * The DAC direct USB was playing to was unplugged. Android sends no
-     * "becoming noisy" for it (the driver had taken it from Android), so the
-     * service pauses here instead, as unplugged headphones would.
-     */
+    /** Android sends no "becoming noisy" for a DAC this driver has taken, so the service pauses here instead. */
     @Volatile var onDirectDacLost: (() -> Unit)? = null
 
     /** Whether Ghostly's own USB driver holds the DAC, or has just handed it back. */
     fun holdsDirectUsb(context: Context): Boolean =
-        (status.value.active && status.value.driver == BitPerfectDriver.USB_DIRECT.label) || normalOutputPending(context)
+        (status.value.active && status.value.driver == BitPerfectDriver.USB_DIRECT.label) ||
+            normalOutputPending(context)
 
     private var owner: Any? = null
     private var active: BitPerfectTransport? = null
@@ -197,18 +188,14 @@ internal object BitPerfectOutput {
     @Volatile private var directReleasedAtMs = 0L
 
     /**
-     * Whether a track meant for normal output should wait: the direct driver
-     * has just handed the DAC back, and Android's own USB audio driver has
-     * not re-attached to it yet. Until it does the DAC is not an audio output
-     * at all, and a track started now would play from the phone's speaker —
-     * a local Dolby or multichannel file following a lossless one, say.
-     * Waits at most [DIRECT_HANDBACK_MS]; a DAC that never comes back (it was
-     * unplugged) leaves normal output to Android.
+     * Whether a track meant for normal output should wait. After the direct driver hands the DAC back,
+     * Android takes a moment to re-attach it, and a track started then would play from the phone's
+     * speaker. Waits at most [DIRECT_HANDBACK_MS].
      */
     fun normalOutputPending(context: Context): Boolean {
         val releasedAt = directReleasedAtMs
         if (releasedAt == 0L) return false
-        if (android.os.SystemClock.elapsedRealtime() - releasedAt > DIRECT_HANDBACK_MS) {
+        if (SystemClock.elapsedRealtime() - releasedAt > DIRECT_HANDBACK_MS) {
             directReleasedAtMs = 0L
             return false
         }
@@ -217,6 +204,7 @@ internal object BitPerfectOutput {
         if (usbOutput) directReleasedAtMs = 0L
         return !usbOutput
     }
+
     private val failed = HashSet<String>()
     private var failedFor: String? = null
 
@@ -229,48 +217,53 @@ internal object BitPerfectOutput {
         val manager = context.getSystemService(AudioManager::class.java) ?: return false
         return when (mode) {
             BitPerfectMode.OFF -> false
+
             BitPerfectMode.USB_ANDROID -> {
                 if (Build.VERSION.SDK_INT < 34) return false
                 val device = MixerTransport.usbDevice(manager) ?: return false
                 if (key(mode, device.id, sampleRate, channels, sourceBits) in currentFailures(mode, device.id)) {
                     return false
                 }
-                MixerTransport.bestFormat(manager, device, sampleRate, channels, sourceBits, Prefs.convertForLimitedDac.value) != null
+                MixerTransport.bestFormat(
+                    manager,
+                    device,
+                    sampleRate,
+                    channels,
+                    sourceBits,
+                    Prefs.convertForLimitedDac.value,
+                ) !=
+                    null
             }
-            // Nothing short of opening a stream says whether Android will grant
-            // exclusive mode, so the first track of each format finds out.
-            // Only to wired headphones: with nothing plugged in, everything plays as
-            // normal, and exclusive mode never lands on the speaker. Failures are
-            // kept per headphone device, so new headphones get a fresh try.
+
+            // Only opening a stream says whether Android grants exclusive mode, so the first track of each
+            // format finds out. Only to wired headphones, never the speaker. Failures are kept per headphone
+            // device.
             BitPerfectMode.DAP_EXCLUSIVE -> {
                 if (Build.VERSION.SDK_INT < 27) return false
                 val wired = ExclusiveTransport.wiredOutput(manager) ?: return false
                 key(mode, wired.id, sampleRate, channels, sourceBits) !in currentFailures(mode, wired.id)
             }
-            // Permission is asked for by the service when the mode is chosen or a
-            // DAC is attached; until it is granted, tracks use normal output.
+
+            // The service asks for the permission; until it is granted, tracks use normal output.
             BitPerfectMode.USB_DIRECT -> {
                 val usb = UsbDirectDevices.manager(context) ?: return false
                 val device = UsbDirectDevices.audioDevice(usb) ?: return false
                 if (!usb.hasPermission(device)) return false
-                if (key(mode, device.deviceId, sampleRate, channels, sourceBits) in currentFailures(mode, device.deviceId)) {
+                if (key(mode, device.deviceId, sampleRate, channels, sourceBits) in
+                    currentFailures(mode, device.deviceId)
+                ) {
                     return false
                 }
                 val raw = UsbDirectDevices.rawDescriptors(usb, device) ?: return false
-                UsbDirectTransport.plans(raw, sampleRate, channels, sourceBits, Prefs.convertForLimitedDac.value).isNotEmpty()
+                val convert = Prefs.convertForLimitedDac.value
+                UsbDirectTransport.plans(raw, sampleRate, channels, sourceBits, convert).isNotEmpty()
             }
         }
     }
 
     /** Opens the exclusive output for [requester], or throws with the reason. */
     @Synchronized
-    fun open(
-        context: Context,
-        sampleRate: Int,
-        channels: Int,
-        sourceBits: Int,
-        requester: Any,
-    ): BitPerfectTransport {
+    fun open(context: Context, sampleRate: Int, channels: Int, sourceBits: Int, requester: Any): BitPerfectTransport {
         if (owner != null && owner !== requester) throw BitPerfectTransportException("busy")
         val manager = context.getSystemService(AudioManager::class.java)
             ?: throw BitPerfectTransportException("no_audio_manager")
@@ -278,14 +271,17 @@ internal object BitPerfectOutput {
         val convert = Prefs.convertForLimitedDac.value
         val transport = when (mode) {
             BitPerfectMode.OFF -> throw BitPerfectTransportException("off")
+
             BitPerfectMode.USB_ANDROID -> {
                 if (Build.VERSION.SDK_INT < 34) throw BitPerfectTransportException("android_version")
                 MixerTransport.open(manager, sampleRate, channels, sourceBits, convert)
             }
+
             BitPerfectMode.DAP_EXCLUSIVE -> {
                 if (Build.VERSION.SDK_INT < 27) throw BitPerfectTransportException("android_version")
                 ExclusiveTransport.open(manager, sampleRate, channels, sourceBits, convert)
             }
+
             BitPerfectMode.USB_DIRECT -> {
                 val usb = UsbDirectDevices.manager(context) ?: throw BitPerfectTransportException("no_usb")
                 val device = UsbDirectDevices.audioDevice(usb) ?: throw BitPerfectTransportException("no_usb")
@@ -302,10 +298,8 @@ internal object BitPerfectOutput {
                         rememberedDb = UsbDirectDevices.rememberedVolume(device.deviceId),
                     )
                 } catch (error: BitPerfectTransportException) {
-                    // The native side may already have taken the DAC from Android's
-                    // driver before failing, so normal output waits for it to come
-                    // back, as after any direct stream (see normalOutputPending).
-                    directReleasedAtMs = android.os.SystemClock.elapsedRealtime()
+                    // The native side may already have taken the DAC, so normal output waits for it to come back.
+                    directReleasedAtMs = SystemClock.elapsedRealtime()
                     throw error
                 }
             }
@@ -316,10 +310,7 @@ internal object BitPerfectOutput {
         return transport
     }
 
-    /**
-     * A newer request still queued keeps [DacVolume]'s level where it was
-     * dragged to; only the last one's read-back is allowed to move it.
-     */
+    /** Only the last request's read-back may move [DacVolume]'s level. */
     private fun publishVolume(snapshot: UsbVolume.Snapshot?) {
         _hardwareVolume.value = snapshot
         DacVolume.onSnapshot(snapshot)
@@ -328,16 +319,13 @@ internal object BitPerfectOutput {
     @Synchronized
     fun release(requester: Any) {
         if (owner !== requester) return
-        if (active is UsbDirectTransport) directReleasedAtMs = android.os.SystemClock.elapsedRealtime()
+        if (active is UsbDirectTransport) directReleasedAtMs = SystemClock.elapsedRealtime()
         owner = null
         active = null
         publishVolume(null)
     }
 
-    /**
-     * Sets the DAC's own volume while direct USB output is open. Requests
-     * arrive as fast as a slider moves; only the latest pending one is sent.
-     */
+    /** Sets the DAC's own volume. A slider sends many requests, so only the latest pending one is kept. */
     fun setHardwareVolume(db: Double) {
         if (pendingVolume.getAndSet(db) != null) return
         volumeExecutor.execute {
@@ -359,10 +347,14 @@ internal object BitPerfectOutput {
         val deviceId = when (mode) {
             BitPerfectMode.USB_ANDROID ->
                 context.getSystemService(AudioManager::class.java)?.let(::usbDacOutput)?.id ?: NO_DEVICE
+
             BitPerfectMode.USB_DIRECT ->
                 UsbDirectDevices.manager(context)?.let(UsbDirectDevices::audioDevice)?.deviceId ?: NO_DEVICE
+
             BitPerfectMode.DAP_EXCLUSIVE ->
-                context.getSystemService(AudioManager::class.java)?.let(ExclusiveTransport::wiredOutput)?.id ?: NO_DEVICE
+                context.getSystemService(AudioManager::class.java)?.let(ExclusiveTransport::wiredOutput)?.id
+                    ?: NO_DEVICE
+
             BitPerfectMode.OFF -> NO_DEVICE
         }
         currentFailures(mode, deviceId).add(key(mode, deviceId, sampleRate, channels, sourceBits))

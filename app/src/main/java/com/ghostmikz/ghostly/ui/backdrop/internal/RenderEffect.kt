@@ -19,41 +19,31 @@ import com.ghostmikz.ghostly.ui.backdrop.RuntimeShader
 import com.ghostmikz.ghostly.ui.backdrop.asAndroidRuntimeShader
 
 @RequiresApi(Build.VERSION_CODES.S)
-internal fun RenderEffect?.chain(other: RenderEffect): RenderEffect {
-    return if (this != null) {
-        android.graphics.RenderEffect.createChainEffect(
-            other.asAndroidRenderEffect(),
-            this.asAndroidRenderEffect()
-        ).asComposeRenderEffect()
-    } else {
-        other
-    }
+internal fun RenderEffect?.chain(other: RenderEffect): RenderEffect = if (this != null) {
+    android.graphics.RenderEffect.createChainEffect(
+        other.asAndroidRenderEffect(),
+        this.asAndroidRenderEffect(),
+    ).asComposeRenderEffect()
+} else {
+    other
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-internal fun RuntimeShaderEffect(
-    runtimeShader: RuntimeShader,
-    uniformShaderName: String
-): RenderEffect {
-    return android.graphics.RenderEffect.createRuntimeShaderEffect(
+internal fun runtimeShaderEffect(runtimeShader: RuntimeShader, uniformShaderName: String): RenderEffect =
+    android.graphics.RenderEffect.createRuntimeShaderEffect(
         runtimeShader.asAndroidRuntimeShader(),
-        uniformShaderName
+        uniformShaderName,
     ).asComposeRenderEffect()
-}
 
 @RequiresApi(Build.VERSION_CODES.S)
-internal fun ColorFilterEffect(
-    renderEffect: RenderEffect?,
-    colorFilter: ColorFilter
-): RenderEffect {
-    return if (renderEffect != null) {
+internal fun colorFilterEffect(renderEffect: RenderEffect?, colorFilter: ColorFilter): RenderEffect =
+    if (renderEffect != null) {
         android.graphics.RenderEffect.createColorFilterEffect(
             colorFilter.asAndroidColorFilter(),
-            renderEffect.asAndroidRenderEffect()
+            renderEffect.asAndroidRenderEffect(),
         ).asComposeRenderEffect()
     } else {
         android.graphics.RenderEffect.createColorFilterEffect(
             colorFilter.asAndroidColorFilter(),
         ).asComposeRenderEffect()
     }
-}

@@ -28,7 +28,7 @@ package com.ghostmikz.ghostly.ui.backdrop.internal
 import org.intellij.lang.annotations.Language
 
 @Language("AGSL")
-private const val RoundedRectSDF = """
+private const val ROUNDED_RECT_SDF = """
 float radiusAt(float2 coord, float4 radii) {
     if (coord.x >= 0.0) {
         if (coord.y <= 0.0) return radii.y;
@@ -57,7 +57,7 @@ float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
 }"""
 
 @Language("AGSL")
-internal const val RoundedRectRefractionShaderString = """
+internal const val ROUNDED_RECT_REFRACTION_SHADER = """
 uniform shader content;
 
 uniform float2 size;
@@ -67,7 +67,7 @@ uniform float refractionHeight;
 uniform float refractionAmount;
 uniform float depthEffect;
 
-$RoundedRectSDF
+$ROUNDED_RECT_SDF
 
 float circleMap(float x) {
     return 1.0 - sqrt(1.0 - x * x);
@@ -93,7 +93,7 @@ half4 main(float2 coord) {
 }"""
 
 @Language("AGSL")
-internal val RoundedRectRefractionWithDispersionShaderString = """
+internal val ROUNDED_RECT_REFRACTION_WITH_DISPERSION_SHADER = """
 uniform shader content;
 
 uniform float2 size;
@@ -104,7 +104,7 @@ uniform float refractionAmount;
 uniform float depthEffect;
 uniform float chromaticAberration;
 
-$RoundedRectSDF
+$ROUNDED_RECT_SDF
 
 float circleMap(float x) {
     return 1.0 - sqrt(1.0 - x * x);
@@ -167,14 +167,14 @@ half4 main(float2 coord) {
 }"""
 
 @Language("AGSL")
-internal const val DefaultHighlightShaderString = """
+internal const val DEFAULT_HIGHLIGHT_SHADER = """
 uniform float2 size;
 uniform float4 cornerRadii;
 layout(color) uniform half4 color;
 uniform float angle;
 uniform float falloff;
 
-$RoundedRectSDF
+$ROUNDED_RECT_SDF
 
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
@@ -190,13 +190,13 @@ half4 main(float2 coord) {
 }"""
 
 @Language("AGSL")
-internal const val AmbientHighlightShaderString = """
+internal const val AMBIENT_HIGHLIGHT_SHADER = """
 uniform float2 size;
 uniform float4 cornerRadii;
 uniform float angle;
 uniform float falloff;
 
-$RoundedRectSDF
+$ROUNDED_RECT_SDF
 
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;

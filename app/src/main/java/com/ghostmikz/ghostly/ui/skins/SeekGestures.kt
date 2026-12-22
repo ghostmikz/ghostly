@@ -38,6 +38,7 @@ internal fun Modifier.artworkSeekControls(
     onFinish: () -> Unit,
 ): Modifier {
     if (onScrub == null || durationMs <= 0L) return this
+
     fun seek(value: Float): Boolean {
         onScrub(value.coerceIn(0f, 1f))
         onFinish()

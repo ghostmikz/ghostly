@@ -15,10 +15,7 @@ import androidx.compose.ui.graphics.TileMode
 import com.ghostmikz.ghostly.ui.backdrop.BackdropEffectScope
 import com.ghostmikz.ghostly.ui.backdrop.isRenderEffectSupported
 
-fun BackdropEffectScope.blur(
-    @FloatRange(from = 0.0) radius: Float,
-    edgeTreatment: TileMode = TileMode.Clamp
-) {
+fun BackdropEffectScope.blur(@FloatRange(from = 0.0) radius: Float, edgeTreatment: TileMode = TileMode.Clamp) {
     if (!isRenderEffectSupported()) return
     if (radius <= 0f) return
 
@@ -33,6 +30,6 @@ fun BackdropEffectScope.blur(
             renderEffect,
             radius,
             radius,
-            edgeTreatment
+            edgeTreatment,
         )
 }

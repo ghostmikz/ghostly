@@ -25,44 +25,43 @@ internal object UsbDirectNative {
 
     /** [candidates] holds [CANDIDATE_INTS] values per candidate, in preference order. */
     external fun open(fd: Int, candidates: IntArray): Long
+
     external fun chosen(handle: Long): Int
+
     external fun capacity(handle: Long): Int
+
     external fun write(handle: Long, data: ByteBuffer, offset: Int, count: Int): Int
+
     external fun setPlaying(handle: Long, playing: Boolean)
+
     external fun flush(handle: Long)
+
     external fun frames(handle: Long): Long
+
     external fun control(handle: Long, input: Boolean, request: Int, value: Int, index: Int, data: ByteArray): ByteArray
+
     external fun close(handle: Long)
 
     const val CANDIDATE_INTS = 17
 
     fun encode(plans: List<UsbDescriptors.Plan>): IntArray = plans.flatMap { plan ->
-        val a = plan.alternate
-        val f = plan.format
+        val alternate = plan.alternate
+        val format = plan.format
         listOf(
-            a.control, a.interface_, a.alternate, if (a.uac2) 1 else 0, a.clock,
+            alternate.control, alternate.interface_, alternate.alternate, if (alternate.uac2) 1 else 0, alternate.clock,
             plan.data.address, plan.data.attributes, plan.data.maxPacket, plan.data.interval,
             if (plan.data.rateControl) 1 else 0,
             plan.feedback?.address ?: -1, plan.feedback?.maxPacket ?: 0,
-            f.sampleRate, f.channels, f.subslot, f.bits, f.encoding.code,
+            format.sampleRate, format.channels, format.subslot, format.bits, format.encoding.code,
         )
     }.toIntArray()
 }
 
 /**
- * The direct USB driver: Android grants permission and opens the device, and
- * a native worker drives its isochronous endpoint with libusb, detaching
- * Android's own USB audio driver for as long as the stream is open.
- *
- * Volume is the DAC's Feature Unit, never the samples. Before the first
- * transfer every controlled channel is brought down to at most -40 dB, and a
- * level the listener chose earlier on the same DAC is put back only as far as
- * the DAC's own knob now allows. On release the DAC is returned to the level
- * it had before the stream opened. A DAC with no usable volume control plays
- * only if the listener has explicitly allowed fixed-volume output.
- *
- * A failure never redirects to the phone speaker from here: the transport
- * stops, and the sink's owner decides what plays next.
+ * The direct USB driver: a native worker drives the DAC's endpoint with libusb, detaching Android's
+ * own driver while the stream is open. Volume is the DAC's own, never the samples. It starts at -40
+ * dB or lower, and the DAC's earlier level is put back on release. A DAC without a volume control
+ * needs the listener's explicit consent.
  */
 internal class UsbDirectTransport private constructor(
     private val connection: UsbDeviceConnection,
@@ -106,10 +105,12 @@ internal class UsbDirectTransport private constructor(
      * The write cap in whole frames: the native writer rejects a size that does
      * not split into frames, and 3- or 6-byte frames don't divide [MAX_WRITE].
      */
-    private val maxWrite: Int = (channelCount * (outputBits / 8)).coerceAtLeast(1).let { frame -> (MAX_WRITE / frame) * frame }
+    private val maxWrite: Int =
+        (channelCount * (outputBits / 8)).coerceAtLeast(1).let { frame -> (MAX_WRITE / frame) * frame }
 
     override fun write(buffer: ByteBuffer): Int {
-        val count = call { UsbDirectNative.write(handle, buffer, buffer.position(), minOf(buffer.remaining(), maxWrite)) }
+        val count =
+            call { UsbDirectNative.write(handle, buffer, buffer.position(), minOf(buffer.remaining(), maxWrite)) }
         buffer.position(buffer.position() + count)
         return count
     }
@@ -133,14 +134,11 @@ internal class UsbDirectTransport private constructor(
     }
 
     override fun release() {
-        // Leave the DAC at the volume it had before this stream lowered it;
-        // the next owner, Android's driver or another app, expects that level.
-        // Pointless once it is unplugged, and a closed handle cannot be asked.
+        // The next owner expects the volume the DAC had before. Pointless once it is unplugged.
         if (handle != 0L && failure == null) {
             volumeControl?.let { volume -> runCatching { synchronized(volume) { volume.restore(control) } } }
         }
-        // The worker joins (cancelling and acknowledging every transfer, then
-        // releasing the interfaces) before Android closes the descriptor.
+        // The worker must finish before Android closes the descriptor.
         if (handle != 0L) UsbDirectNative.close(handle)
         handle = 0
         runCatching { connection.close() }
@@ -209,7 +207,13 @@ internal class UsbDirectTransport private constructor(
         }
 
         /** Every way the attached DAC could carry this stream, best first; only unchanged without [convert]. */
-        fun plans(raw: ByteArray, rate: Int, channels: Int, sourceBits: Int, convert: Boolean): List<UsbDescriptors.Plan> {
+        fun plans(
+            raw: ByteArray,
+            rate: Int,
+            channels: Int,
+            sourceBits: Int,
+            convert: Boolean,
+        ): List<UsbDescriptors.Plan> {
             val device = try {
                 UsbDescriptors.parse(raw)
             } catch (_: UsbDescriptors.MalformedDescriptorException) {

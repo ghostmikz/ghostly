@@ -23,28 +23,19 @@ import androidx.annotation.RequiresApi
 import java.nio.ByteBuffer
 
 /**
- * Android 14's bit-perfect mixer: the app asks AudioFlinger to open the USB
- * output at exactly the track's format and stop mixing, resampling and
- * applying volume, then plays one [AudioTrack] pinned to that device.
- *
- * Volume belongs to the DAC in this mode. The track is left at unity and
- * `STREAM_MUSIC` is never touched; phone volume keys may do nothing.
- *
- * The route is re-verified every [ROUTE_CHECK_MS] while audio is written:
- * the track must still resolve to this DAC and the preferred mixer
- * attributes must still be the ones set here. Another app or the system can
- * change either at any time, and a track that silently fell back to the
- * mixer would keep playing under a "bit-perfect" label.
- */
-/**
- * The USB DAC Android is driving, if any. Outside [MixerTransport] because it
- * needs nothing newer than API 23: direct USB asks it on any Android version.
+ * The USB DAC Android is driving, if any. Outside [MixerTransport] because it works on any Android
+ * version.
  */
 internal fun usbDacOutput(manager: AudioManager): AudioDeviceInfo? =
     manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
         it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET
     }
 
+/**
+ * Android 14's bit-perfect mixer: AudioFlinger opens the USB output at the track's format and stops
+ * mixing, resampling and applying volume. The route is checked every [ROUTE_CHECK_MS], because
+ * another app can change it at any time and the track would silently fall back to the mixer.
+ */
 @RequiresApi(34)
 internal class MixerTransport private constructor(
     private val manager: AudioManager,
@@ -152,9 +143,8 @@ internal class MixerTransport private constructor(
         fun usbDevice(manager: AudioManager): AudioDeviceInfo? = usbDacOutput(manager)
 
         /**
-         * The format this DAC would open at for the track: its own when offered.
-         * Failing that, with [convert] the best it has, by [BitPerfectPcm.rankRates]
-         * and [BitPerfectPcm.dacBits]; without it, null.
+         * The track's own format when the DAC offers it. Otherwise the best it has when [convert] is set,
+         * or null.
          */
         fun bestFormat(
             manager: AudioManager,
@@ -176,8 +166,18 @@ internal class MixerTransport private constructor(
             }
             val atRate = offered.filter { it.format.sampleRate == bestRate }
             val depths = atRate.map { bits(it.format.encoding) }
-            val outputBits = (if (convert) BitPerfectPcm.dacBits(sourceBits, depths) else BitPerfectPcm.outputBits(sourceBits, depths))
-                ?: return null
+            val outputBits =
+                (
+                    if (convert) {
+                        BitPerfectPcm.dacBits(sourceBits, depths)
+                    } else {
+                        BitPerfectPcm.outputBits(
+                            sourceBits,
+                            depths,
+                        )
+                    }
+                    )
+                    ?: return null
             return atRate.first { bits(it.format.encoding) == outputBits }
         }
 

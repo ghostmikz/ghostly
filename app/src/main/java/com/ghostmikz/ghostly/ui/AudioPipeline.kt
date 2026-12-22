@@ -1,8 +1,8 @@
-// ReChord's Audio Pipeline (https://github.com/dabestakoh/ReChord, GPLv3), redrawn
-// as one of Ghostly's player sheets: the score, then the path from file to output.
+// Based on ReChord's Audio Pipeline (https://github.com/dabestakoh/ReChord, GPLv3).
 package com.ghostmikz.ghostly.ui
 
 import android.content.Context
+import android.media.AudioFormat
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import androidx.compose.animation.core.Animatable
@@ -71,12 +71,12 @@ import com.ghostmikz.ghostly.playback.Fidelity
 import com.ghostmikz.ghostly.playback.OutputStatus
 import com.ghostmikz.ghostly.playback.PipelineStatus
 import com.ghostmikz.ghostly.playback.bitperfect.BitPerfectOutput
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 private val Dim = Color.White.copy(alpha = 0.55f)
 
@@ -92,29 +92,46 @@ internal data class FileFacts(
 )
 
 internal fun readFileFacts(context: Context, song: Song): FileFacts? = runCatching {
-    val r = MediaMetadataRetriever()
+    val retriever = MediaMetadataRetriever()
     try {
-        r.setDataSource(context, song.uri)
-        val mime = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE).orEmpty()
-        val tagged = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.div(1000) ?: 0L
-        val bytes = runCatching { context.contentResolver.openAssetFileDescriptor(song.uri, "r")?.use { it.length } }.getOrNull() ?: 0L
+        retriever.setDataSource(context, song.uri)
+        val mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE).orEmpty()
+        val tagged =
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.div(1000) ?: 0L
+        val bytes = runCatching {
+            context.contentResolver.openAssetFileDescriptor(song.uri, "r")?.use { it.length }
+        }.getOrNull() ?: 0L
         val kbps = likelyKbps(tagged, bytes, song.durationMs).takeIf { it > 0 }
-        val hz = if (Build.VERSION.SDK_INT >= 31) r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull() else null
-        val bits = if (Build.VERSION.SDK_INT >= 31) r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull() else null
+        val sampleRateHz = if (Build.VERSION.SDK_INT >= 31) {
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()
+        } else {
+            null
+        }
+        val bits = if (Build.VERSION.SDK_INT >= 31) {
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull()
+        } else {
+            null
+        }
         val format = when {
-            "mpeg" in mime -> "MP3"; "flac" in mime -> "FLAC"; "mp4" in mime || "aac" in mime -> "AAC"
-            "ogg" in mime || "vorbis" in mime -> "OGG"; "opus" in mime -> "OPUS"; "wav" in mime -> "WAV"
+            "mpeg" in mime -> "MP3";
+            "flac" in mime -> "FLAC";
+            "mp4" in mime || "aac" in mime -> "AAC"
+            "ogg" in mime || "vorbis" in mime -> "OGG";
+            "opus" in mime -> "OPUS";
+            "wav" in mime -> "WAV"
             else -> mime.substringAfter('/').uppercase()
         }
         val container = when {
-            "ogg" in mime -> "Ogg"; "mp4" in mime || "m4a" in mime -> "MP4"; "wav" in mime -> "WAV"
+            "ogg" in mime -> "Ogg";
+            "mp4" in mime || "m4a" in mime -> "MP4";
+            "wav" in mime -> "WAV"
             "matroska" in mime || "webm" in mime -> "Matroska"
             else -> null
         }
         val lossless = "flac" in mime || "wav" in mime
-        FileFacts(format, container, lossless, kbps, hz, bits?.takeIf { lossless && it > 0 }, bytes)
+        FileFacts(format, container, lossless, kbps, sampleRateHz, bits?.takeIf { lossless && it > 0 }, bytes)
     } finally {
-        r.release()
+        retriever.release()
     }
 }.getOrNull()
 
@@ -136,15 +153,15 @@ fun AudioPipelineSheet(song: Song, playing: Boolean, onDismiss: () -> Unit) {
     val decoded by PipelineStatus.songs.collectAsState()
     val live = decoded[song.id.toString()]
     val out by OutputStatus.current.collectAsState()
-    val bp by BitPerfectOutput.status.collectAsState()
+    val bitPerfectStatus by BitPerfectOutput.status.collectAsState()
     val speed by Prefs.playbackSpeed.state.collectAsState()
     val skipSilence by Prefs.skipSilenceOn.state.collectAsState()
     val crossfade by Prefs.crossfadeSeconds.state.collectAsState()
     val fadeMs by Prefs.fadeMs.state.collectAsState()
     val reduceAnimation by Prefs.reduceAnimation.state.collectAsState()
 
-    val bitPerfect = bp.active
-    val floatOut = out.encoding == android.media.AudioFormat.ENCODING_PCM_FLOAT
+    val bitPerfect = bitPerfectStatus.active
+    val floatOut = out.encoding == AudioFormat.ENCODING_PCM_FLOAT
     val lossless = PipelineStatus.isLossless(live?.inputMime) || file?.lossless == true
     val sourceBits = (live?.sourceBits ?: file?.bits).takeIf { lossless }
     val sourceRate = live?.sourceRateHz ?: file?.sampleRateHz
@@ -153,20 +170,19 @@ fun AudioPipelineSheet(song: Song, playing: Boolean, onDismiss: () -> Unit) {
         live?.decodedEncoding?.let(PipelineStatus::keptBits),
         out.encoding?.let(PipelineStatus::keptBits),
     ).minOrNull()
-    // Silence skipping lives in the processing chain float output leaves out.
     val skipping = skipSilence && !floatOut
 
     val fidelity = Fidelity.assess(
         Fidelity.Inputs(
             route = out.route,
             bitPerfect = bitPerfect,
-            transportExact = bp.exact,
-            dacLimited = bp.dacLimited,
-            transport = bp.driver,
+            transportExact = bitPerfectStatus.exact,
+            dacLimited = bitPerfectStatus.dacLimited,
+            transport = bitPerfectStatus.driver,
             sourceBits = if (bitPerfect) null else sourceBits,
             keptBits = if (bitPerfect) null else keptBits,
-            sourceRateHz = if (bitPerfect) bp.sourceRateHz else decodedRate,
-            outputRateHz = if (bitPerfect) bp.sampleRateHz else out.sampleRateHz,
+            sourceRateHz = if (bitPerfect) bitPerfectStatus.sourceRateHz else decodedRate,
+            outputRateHz = if (bitPerfect) bitPerfectStatus.sampleRateHz else out.sampleRateHz,
             speedPercent = speed,
             skipSilence = skipping,
         ),
@@ -185,35 +201,47 @@ fun AudioPipelineSheet(song: Song, playing: Boolean, onDismiss: () -> Unit) {
         else -> "${live.channels} channels"
     }
     val stages = listOf(
-        Stage(Icons.Rounded.AudioFile, "File", listOf(
-            "Format" to format,
-            "Bit depth" to (sourceBits?.let { "$it-bit" } ?: if (lossless) "—" else "Lossy"),
-            "Sample rate" to (sourceRate?.let(Fidelity::rateText) ?: "—"),
-            "Bitrate" to (file?.kbps?.let { "$it kbps" } ?: "—"),
-            "Channels" to channels,
-            "Size" to (file?.bytes?.takeIf { it > 0 }?.let(::sizeText) ?: "—"),
-        )),
-        Stage(Icons.Rounded.Memory, "Decoder", listOf(
-            "Decoder" to (live?.decoderName ?: "—"),
-            "Hands on" to listOfNotNull(
-                PipelineStatus.encodingLabel(live?.decodedEncoding),
-                live?.decodedRateHz?.let(Fidelity::rateText),
-            ).joinToString(" · ").ifEmpty { "—" },
-        )),
-        Stage(Icons.Rounded.Tune, "Processing", if (bitPerfect) {
-            listOf("Everything" to "Skipped for bit-perfect output")
-        } else {
+        Stage(
+            Icons.Rounded.AudioFile,
+            "File",
             listOf(
-                "Speed" to if (speed == 100) "1x" else speedLabel(speed),
-                "Skip silence" to when {
-                    !skipSilence -> "Off"
-                    floatOut -> "On, but float output skips it"
-                    else -> "On"
-                },
-                "Crossfade" to if (crossfade == 0) "Off" else "$crossfade s, only between songs",
-                "Fades" to if (fadeMs == 0) "Off" else "$fadeMs ms, only on play and pause",
-            )
-        }),
+                "Format" to format,
+                "Bit depth" to (sourceBits?.let { "$it-bit" } ?: if (lossless) "—" else "Lossy"),
+                "Sample rate" to (sourceRate?.let(Fidelity::rateText) ?: "—"),
+                "Bitrate" to (file?.kbps?.let { "$it kbps" } ?: "—"),
+                "Channels" to channels,
+                "Size" to (file?.bytes?.takeIf { it > 0 }?.let(::sizeText) ?: "—"),
+            ),
+        ),
+        Stage(
+            Icons.Rounded.Memory,
+            "Decoder",
+            listOf(
+                "Decoder" to (live?.decoderName ?: "—"),
+                "Hands on" to listOfNotNull(
+                    PipelineStatus.encodingLabel(live?.decodedEncoding),
+                    live?.decodedRateHz?.let(Fidelity::rateText),
+                ).joinToString(" · ").ifEmpty { "—" },
+            ),
+        ),
+        Stage(
+            Icons.Rounded.Tune,
+            "Processing",
+            if (bitPerfect) {
+                listOf("Everything" to "Skipped for bit-perfect output")
+            } else {
+                listOf(
+                    "Speed" to if (speed == 100) "1x" else speedLabel(speed),
+                    "Skip silence" to when {
+                        !skipSilence -> "Off"
+                        floatOut -> "On, but float output skips it"
+                        else -> "On"
+                    },
+                    "Crossfade" to if (crossfade == 0) "Off" else "$crossfade s, only between songs",
+                    "Fades" to if (fadeMs == 0) "Off" else "$fadeMs ms, only on play and pause",
+                )
+            },
+        ),
         Stage(
             when (out.route) {
                 AudioRoute.Kind.BLUETOOTH -> Icons.Rounded.Bluetooth
@@ -224,12 +252,13 @@ fun AudioPipelineSheet(song: Song, playing: Boolean, onDismiss: () -> Unit) {
             "Output",
             if (bitPerfect) {
                 listOfNotNull(
-                    "Device" to (bp.deviceName ?: out.deviceName),
-                    "Path" to (bp.driver ?: "Bit-perfect"),
-                    "Sends" to "${bp.outputBits}-bit · ${Fidelity.rateText(bp.sampleRateHz)}",
+                    "Device" to (bitPerfectStatus.deviceName ?: out.deviceName),
+                    "Path" to (bitPerfectStatus.driver ?: "Bit-perfect"),
+                    "Sends" to
+                        "${bitPerfectStatus.outputBits}-bit · ${Fidelity.rateText(bitPerfectStatus.sampleRateHz)}",
                     "Samples" to when {
-                        bp.dacLimited -> "Converted to the DAC's best format"
-                        bp.exact -> "Unchanged"
+                        bitPerfectStatus.dacLimited -> "Converted to the DAC's best format"
+                        bitPerfectStatus.exact -> "Unchanged"
                         else -> "Some rounded"
                     },
                 )
@@ -247,7 +276,12 @@ fun AudioPipelineSheet(song: Song, playing: Boolean, onDismiss: () -> Unit) {
     )
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = GhostlyColors.Card, contentColor = Color.White) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = GhostlyColors.Card,
+        contentColor = Color.White,
+    ) {
         SleepHeader("Audio pipeline", "From the file to your ears", onDismiss)
         HorizontalDivider(thickness = 0.5.dp, color = GhostlyColors.CardHigh)
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -256,7 +290,9 @@ fun AudioPipelineSheet(song: Song, playing: Boolean, onDismiss: () -> Unit) {
             if (!bitPerfect) {
                 Text(
                     "Only counts what Ghostly changes. Android's volume, mixer and the phone's own sound effects come after this.",
-                    color = Dim, fontSize = 13.sp, lineHeight = 18.sp,
+                    color = Dim,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 4.dp),
                 )
             }
@@ -266,9 +302,9 @@ fun AudioPipelineSheet(song: Song, playing: Boolean, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ScoreCard(f: Fidelity.Assessment, still: Boolean) {
+private fun ScoreCard(fidelity: Fidelity.Assessment, still: Boolean) {
     val shown by animateFloatAsState(
-        f.score.toFloat(),
+        fidelity.score.toFloat(),
         if (still) tween(0) else tween(650, easing = FastOutSlowInEasing),
         label = "fidelityScore",
     )
@@ -283,46 +319,95 @@ private fun ScoreCard(f: Fidelity.Assessment, still: Boolean) {
                     val stroke = 6.dp.toPx()
                     val arc = Size(size.width - stroke, size.height - stroke)
                     val at = Offset(stroke / 2, stroke / 2)
-                    drawArc(Color.White.copy(alpha = 0.12f), 135f, 270f, false, at, arc, style = Stroke(stroke, cap = StrokeCap.Round))
+                    drawArc(
+                        Color.White.copy(alpha = 0.12f),
+                        135f,
+                        270f,
+                        false,
+                        at,
+                        arc,
+                        style = Stroke(stroke, cap = StrokeCap.Round),
+                    )
                     val sweep = 270f * (shown / 100f).coerceIn(0f, 1f)
-                    if (sweep > 0f) drawArc(Color.White, 135f, sweep, false, at, arc, style = Stroke(stroke, cap = StrokeCap.Round))
+                    if (sweep >
+                        0f
+                    ) {
+                        drawArc(
+                            Color.White,
+                            135f,
+                            sweep,
+                            false,
+                            at,
+                            arc,
+                            style = Stroke(stroke, cap = StrokeCap.Round),
+                        )
+                    }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(shown.roundToInt().toString(), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+                    Text(
+                        shown.roundToInt().toString(),
+                        color = Color.White,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp,
+                    )
                     Text("/ 100", color = Dim, fontSize = 11.sp)
                 }
             }
             Spacer(Modifier.width(18.dp))
             Column(Modifier.weight(1f)) {
-                Text("FIDELITY", color = Dim, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
-                Text(f.grade, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
+                Text(
+                    "FIDELITY",
+                    color = Dim,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.2.sp,
+                )
+                Text(
+                    fidelity.grade,
+                    color = Color.White,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.4).sp,
+                )
                 Box(
                     Modifier.padding(top = 6.dp).clip(CircleShape)
-                        .background(if (f.bitPerfect) Color.White else Color.White.copy(alpha = 0.1f))
+                        .background(if (fidelity.bitPerfect) Color.White else Color.White.copy(alpha = 0.1f))
                         .padding(horizontal = 10.dp, vertical = 3.dp),
                 ) {
-                    Text(f.path, color = if (f.bitPerfect) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        fidelity.path,
+                        color = if (fidelity.bitPerfect) Color.Black else Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
-        if (f.deductions.isEmpty()) {
-            Text(f.detail, color = Dim, fontSize = 14.sp, modifier = Modifier.padding(top = 14.dp))
+        if (fidelity.deductions.isEmpty()) {
+            Text(fidelity.detail, color = Dim, fontSize = 14.sp, modifier = Modifier.padding(top = 14.dp))
         } else {
-            HorizontalDivider(Modifier.padding(top = 14.dp, bottom = 6.dp), thickness = 0.5.dp, color = Color.White.copy(alpha = 0.12f))
-            f.deductions.sortedByDescending { it.points }.forEach { d ->
+            HorizontalDivider(
+                Modifier.padding(top = 14.dp, bottom = 6.dp),
+                thickness = 0.5.dp,
+                color = Color.White.copy(alpha = 0.12f),
+            )
+            fidelity.deductions.sortedByDescending { it.points }.forEach { deduction ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                    Text(d.label, color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    Text("−${d.points}", color = Dim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        deduction.label,
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("−${deduction.points}", color = Dim, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
     }
 }
 
-/**
- * The stages hung on one line, a pulse running down it while music plays
- * (ReChord's signal flow, kept to one quiet light).
- */
+/** The stages hung on one line, with a pulse running down it while music plays. */
 @Composable
 private fun SignalPath(stages: List<Stage>, animate: Boolean) {
     val card = GhostlyColors.Card
@@ -338,36 +423,54 @@ private fun SignalPath(stages: List<Stage>, animate: Boolean) {
     }
     Column(
         Modifier.fillMaxWidth().drawWithContent {
-            if (tops.any { it < 0f }) { drawContent(); return@drawWithContent }
+            if (tops.any { it < 0f }) {
+                drawContent()
+                return@drawWithContent
+            }
             val x = 22.dp.toPx() + 16.dp.toPx()
             val nodeOffset = 14.dp.toPx() + 16.dp.toPx()
             val ys = tops.map { it + nodeOffset }
             val first = ys.first()
             val last = ys.last()
             drawLine(Color.White.copy(alpha = 0.16f), Offset(x, first), Offset(x, last), 2.dp.toPx())
-            val p = pulse.value
+            val progress = pulse.value
             val glow = strength
-            val y = first + p.coerceIn(0f, 1f) * (last - first)
-            if (glow > 0f && p in 0f..1f) {
+            val y = first + progress.coerceIn(0f, 1f) * (last - first)
+            if (glow > 0f && progress in 0f..1f) {
                 val tail = 44.dp.toPx()
                 drawLine(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
                         1f to Color.White.copy(alpha = 0.9f * glow),
-                        startY = y - tail, endY = y,
+                        startY = y - tail,
+                        endY = y,
                     ),
-                    Offset(x, (y - tail).coerceAtLeast(first)), Offset(x, y), 2.5.dp.toPx(), StrokeCap.Round,
+                    Offset(x, (y - tail).coerceAtLeast(first)),
+                    Offset(x, y),
+                    2.5.dp.toPx(),
+                    StrokeCap.Round,
                 )
                 drawCircle(Color.White.copy(alpha = 0.25f * glow), 7.dp.toPx(), Offset(x, y))
                 drawCircle(Color.White.copy(alpha = glow), 2.5.dp.toPx(), Offset(x, y))
             }
             val reach = 28.dp.toPx()
             val r = 16.dp.toPx()
-            ys.forEach { ny ->
-                val lit = if (glow > 0f && p in 0f..1f) (1f - abs(y - ny) / reach).coerceIn(0f, 1f) * glow else 0f
-                drawCircle(card, r, Offset(x, ny))
-                drawCircle(Color.White.copy(alpha = 0.08f + 0.12f * lit), r, Offset(x, ny))
-                drawCircle(Color.White.copy(alpha = 0.3f + 0.6f * lit), r, Offset(x, ny), style = Stroke(1.dp.toPx()))
+            ys.forEach { nodeY ->
+                val lit = if (glow > 0f &&
+                    progress in 0f..1f
+                ) {
+                    (1f - abs(y - nodeY) / reach).coerceIn(0f, 1f) * glow
+                } else {
+                    0f
+                }
+                drawCircle(card, r, Offset(x, nodeY))
+                drawCircle(Color.White.copy(alpha = 0.08f + 0.12f * lit), r, Offset(x, nodeY))
+                drawCircle(
+                    Color.White.copy(alpha = 0.3f + 0.6f * lit),
+                    r,
+                    Offset(x, nodeY),
+                    style = Stroke(1.dp.toPx()),
+                )
             }
             drawContent()
         },
@@ -383,8 +486,14 @@ private fun SignalPath(stages: List<Stage>, animate: Boolean) {
                 }
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(stage.title.uppercase(Locale.ROOT), color = Dim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.sp, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+                    Text(
+                        stage.title.uppercase(Locale.ROOT),
+                        color = Dim,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
+                    )
                     stage.rows.forEach { (label, value) ->
                         Row(Modifier.padding(vertical = 3.dp)) {
                             Text(label, color = Dim, fontSize = 14.sp, modifier = Modifier.width(96.dp))
@@ -402,4 +511,3 @@ private fun sizeText(bytes: Long): String = when {
     bytes >= 1_000_000 -> "%.1f MB".format(Locale.ROOT, bytes / 1e6)
     else -> "${(bytes / 1000).coerceAtLeast(1)} KB"
 }
-

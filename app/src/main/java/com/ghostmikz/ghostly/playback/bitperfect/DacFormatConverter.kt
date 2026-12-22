@@ -20,16 +20,9 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * Fits a track to a DAC that cannot take it as it is: a 96 kHz/24-bit file on
- * a DAC that stops at 48 kHz/16-bit. This is the one place on the exclusive
- * path where samples change, so a stream through here is never reported as
- * bit-perfect.
- *
- * The alternative is not an untouched track but Android's mixer, which does
- * the same conversion at a quality nobody chose, along with everything else
- * it does. Rates are converted by a windowed-sinc filter, and whatever is
- * rounded to the DAC's depth gets TPDF dither. Silence stays digital silence,
- * so a DAC that mutes on it still does.
+ * Fits a track to a DAC that cannot take it as it is, so a stream through here is never reported as
+ * bit-perfect. Rates are converted by a windowed-sinc filter, and samples rounded to the DAC's
+ * depth get TPDF dither. Silence stays digital silence.
  */
 internal class DacFormatConverter(
     private val encoding: Int,
@@ -44,7 +37,7 @@ internal class DacFormatConverter(
     private val resampler = if (inputRate != outputRate) Resampler(inputRate, outputRate, channels) else null
     private val frame = DoubleArray(channels)
 
-    /** A fixed seed: dither needs no secrecy, and a repeated track then renders identically. */
+    /** Fixed, so a repeated track renders identically. */
     private val random = Random(0)
     private val scale = (1L shl (validBits - 1)).toDouble()
     private val leftShift = 32 - validBits
@@ -73,10 +66,7 @@ internal class DacFormatConverter(
         }
     }
 
-    /**
-     * After the last input: writes the frames still inside the filter, which
-     * otherwise would cut off the end of the track. Returns true once none are left.
-     */
+    /** Call after the last input: writes the frames still inside the filter. Returns true once none are left. */
     fun drain(output: ByteBuffer): Boolean {
         val resampler = resampler ?: return true
         output.order(ByteOrder.LITTLE_ENDIAN)
@@ -107,10 +97,8 @@ internal class DacFormatConverter(
     }
 
     /**
-     * A polyphase windowed-sinc filter over the exact rational ratio, so the
-     * output cannot drift against the track however long it runs. The filter
-     * is centred on each output sample: output frame k is the input at time
-     * k / outputRate, with no delay for the sink's clock to account for.
+     * A polyphase windowed-sinc filter over the exact rational ratio, so the output cannot drift.
+     * Centred on each output sample, so it adds no delay.
      */
     private class Resampler(inputRate: Int, outputRate: Int, private val channels: Int) {
         private val divisor = gcd(inputRate, outputRate)

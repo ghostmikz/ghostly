@@ -1,32 +1,16 @@
 package com.ghostmikz.ghostly.lyrics
 
 /**
- * One stamped run of text as a provider wrote it, its spacing untouched: a
- * word, or one syllable of one. [raw] keeps whatever whitespace sat around it,
- * because that whitespace is the only thing saying where one word stops.
+ * One stamped run of text: a word, or one syllable of one. [raw] keeps its whitespace, the only
+ * thing that says where a word stops.
  */
 internal class TimedRun(val startMs: Long, val endMs: Long, val raw: String)
 
 /**
- * Glues [runs] into words, each one keeping its runs as [LyricSyllable]s.
- *
- * Every format that times syllables says which ones belong together the same
- * way, by leaving the space out: Apple's `<span>e</span><span>nough</span>`,
- * an A2 line's `<00:31.83>e<00:31.99>nough `, QQ's `e(31839,157)nough(31996,533)`.
- * A run that neither ends in whitespace nor is followed by a run starting with
- * it is therefore the front of a word that carries on. A blank run — a lone
- * space, or the bare stamp that closes an A2 line — ends the word in hand.
- *
- * Two cases where a missing space says nothing:
- *
- *  - Han, kana and Thai are written without spaces at all, so leaving them out
- *    is not a decision about words. Each run there stays a word of its own, as
- *    it always was; glued, a whole line would become one word and lift as one.
- *  - A writer that puts no whitespace anywhere in the line is not stating word
- *    boundaries either, just omitting them. Each run stays a word, which is
- *    what these lines read as before syllables were looked for at all. Passing
- *    [spacingIsExplicit] says the caller rebuilt the spacing from a flag of its
- *    own, so even a line that is one long split word is believed.
+ * Glues [runs] into words, keeping the runs as [LyricSyllable]s. A run with no whitespace after it
+ * is the front of a word that carries on. Exceptions: Han, kana and Thai have no spaces, and a line
+ * with no whitespace at all just omits them, so there each run stays a word. [spacingIsExplicit]
+ * says the caller knows the spacing is right even then.
  */
 internal fun wordsFromRuns(runs: List<TimedRun>, spacingIsExplicit: Boolean = false): List<LyricWord> {
     val glue = spacingIsExplicit || runs.any { run -> run.raw.any(Char::isWhitespace) }
@@ -71,9 +55,8 @@ internal fun wordsFromRuns(runs: List<TimedRun>, spacingIsExplicit: Boolean = fa
 }
 
 /** Scripts written without spaces between words. */
-private fun Char.isUnspacedScript(): Boolean =
-    this in '\u3400'..'\u9FFF' || // Han
-        this in '\u3040'..'\u30FF' || // hiragana and katakana
-        this in '\u3000'..'\u303F' || // CJK punctuation
-        this in '\uFF00'..'\uFFEF' || // full-width forms
-        this in '\u0E00'..'\u0E7F' // Thai
+private fun Char.isUnspacedScript(): Boolean = this in '\u3400'..'\u9FFF' || // Han
+    this in '\u3040'..'\u30FF' || // hiragana and katakana
+    this in '\u3000'..'\u303F' || // CJK punctuation
+    this in '\uFF00'..'\uFFEF' || // full-width forms
+    this in '\u0E00'..'\u0E7F' // Thai

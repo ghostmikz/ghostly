@@ -28,22 +28,20 @@ import com.ghostmikz.ghostly.ui.backdrop.effects.lens
 import com.ghostmikz.ghostly.ui.backdrop.highlight.Highlight
 import com.ghostmikz.ghostly.ui.backdrop.shadow.Shadow
 
-/** Whether the Liquid Glass nav bar is on (Settings > Appearance > Liquid Glass). */
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { false }
 
-/** The recorded page that glass and frosted surfaces sample. Null when nothing is recorded. */
+/** The recorded page that glass surfaces sample; null when nothing is recorded. */
 val LocalAppBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 /**
- * Where a [liquidGlass] surface also records the glass it draws, so the
- * selection pill's lens above it can refract that surface.
+ * Where a [liquidGlass] surface also records the glass it draws, so the selection pill's lens can
+ * refract it.
  */
 internal val LocalGlassExport = compositionLocalOf<LayerBackdrop?> { null }
 
-/** The blur pipeline needs RenderEffect on a RenderNode: Android 12 (API 31). */
+/** RenderEffect on a RenderNode needs Android 12. */
 fun isGlassSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean = sdkInt >= Build.VERSION_CODES.S
 
-// BitChord's (Apple-matched) values.
 private const val VIBRANCY = 1f
 private const val BLUR_RADIUS_DP = 8f
 private const val LENS_HEIGHT = 0.5f
@@ -67,9 +65,8 @@ fun glassIndicatorColor(): Color =
     if (LocalPalette.current.isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.5f)
 
 /**
- * Liquid glass: the recorded page, saturated, blurred and bent by a lens, with a
- * theme tint, rim and shadow. Solid under "Reduce dynamic blur"; frosted without the
- * lens under "Better Performance for Glass". Unchanged on phones older than Android 12.
+ * The recorded page, saturated, blurred and bent by a lens. Solid under "Reduce dynamic blur",
+ * without the lens under "Better Performance for Glass", unchanged before Android 12.
  */
 @Composable
 fun Modifier.liquidGlass(shape: CornerBasedShape, surfaceTint: Color? = null): Modifier {
@@ -115,9 +112,8 @@ fun Modifier.liquidGlass(shape: CornerBasedShape, surfaceTint: Color? = null): M
 }
 
 /**
- * The default (non-glass) bar's frosted look, standing in for BitChord's Haze
- * "regular" material: a soft blur of the page under a mostly opaque theme fill.
- * Solid under "Reduce dynamic blur" and on phones older than Android 12.
+ * A soft blur of the page under a mostly opaque fill. Solid under "Reduce dynamic blur" and before
+ * Android 12.
  */
 @Composable
 fun Modifier.frosted(shape: CornerBasedShape, fill: Color): Modifier {

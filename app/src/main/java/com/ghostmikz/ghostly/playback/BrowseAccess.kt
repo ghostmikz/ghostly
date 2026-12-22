@@ -1,22 +1,20 @@
-@file:androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
+@file:androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 
 package com.ghostmikz.ghostly.playback
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Build
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 
 /**
- * Who may browse the library (songs, playlists, recent and most played) through
- * the player service. Any app may connect for play, pause and skip, as every
- * music player allows; only Ghostly itself, the system (lock screen, Bluetooth,
- * the media card that resumes playback) and Android Auto may look through what
- * is on the phone. Otherwise an app without the music permission could read the
- * library through Ghostly.
+ * Who may browse the library through the player service. Any app may connect for play, pause and
+ * skip, but only Ghostly, the system and Android Auto may look through the songs; otherwise an app
+ * without the music permission could read the library through Ghostly.
  */
 internal object BrowseAccess {
-    /** Car apps that browse the library, known by name; see [isGenuine] for why the name alone isn't enough. */
+    /** See [isGenuine] for why the name alone isn't enough. */
     private val CAR_APPS = setOf("com.google.android.projection.gearhead")
 
     private const val PLAY_STORE = "com.android.vending"
@@ -25,18 +23,14 @@ internal object BrowseAccess {
         ownPackage = context.packageName,
         packageName = controller.packageName,
         trusted = controller.isTrusted,
-        // Older Android doesn't always say who a controller is: the app's user id
-        // ([MediaSession.ControllerInfo.getUid]) can still confirm the name.
+        // Older Android doesn't always say who a controller is, but the app's user id can still confirm the
+        // name.
         nameVerified = controller.isPackageNameVerified || ownsUid(context, controller.packageName, controller.uid),
         systemApp = { isSystemApp(context, it) },
         genuine = { isGenuine(context, it) },
     )
 
-    /**
-     * [mayBrowse] without Android, for the tests: the app itself, anything Android
-     * trusts with media, apps that came with the phone (Bluetooth, a car's own
-     * system), and Android Auto from the Play Store.
-     */
+    /** [mayBrowse] without Android, for the tests. */
     internal fun decide(
         ownPackage: String,
         packageName: String,
@@ -53,8 +47,10 @@ internal object BrowseAccess {
         else -> false
     }
 
-    private fun ownsUid(context: Context, packageName: String, uid: Int): Boolean =
-        uid >= 0 && runCatching { context.packageManager.getPackagesForUid(uid)?.contains(packageName) == true }.getOrDefault(false)
+    private fun ownsUid(context: Context, packageName: String, uid: Int): Boolean = uid >= 0 &&
+        runCatching { context.packageManager.getPackagesForUid(uid)?.contains(packageName) == true }.getOrDefault(
+            false,
+        )
 
     private fun isSystemApp(context: Context, packageName: String): Boolean = runCatching {
         val flags = context.packageManager.getApplicationInfo(packageName, 0).flags
@@ -62,16 +58,16 @@ internal object BrowseAccess {
     }.getOrDefault(false)
 
     /**
-     * A package name can be taken by any app that is installed first, so a car app
-     * that didn't come with the phone counts only when it came from the Play Store.
+     * Any app can take a package name if it is installed first, so a car app that didn't come with the
+     * phone has to come from the Play Store.
      */
     private fun isGenuine(context: Context, packageName: String): Boolean = runCatching {
-        val pm = context.packageManager
+        val packageManager = context.packageManager
         val installer = if (Build.VERSION.SDK_INT >= 30) {
-            pm.getInstallSourceInfo(packageName).installingPackageName
+            packageManager.getInstallSourceInfo(packageName).installingPackageName
         } else {
             @Suppress("DEPRECATION")
-            pm.getInstallerPackageName(packageName)
+            packageManager.getInstallerPackageName(packageName)
         }
         installer == PLAY_STORE
     }.getOrDefault(false)

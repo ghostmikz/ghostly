@@ -36,14 +36,10 @@ import com.ghostmikz.ghostly.ui.backdrop.internal.setRuntimeShader
 import com.ghostmikz.ghostly.ui.backdrop.isRuntimeShaderSupported
 import kotlin.math.ceil
 
-internal class HighlightElement(
-    val shapeProvider: ShapeProvider,
-    val highlight: () -> Highlight?
-) : ModifierNodeElement<HighlightNode>() {
+internal class HighlightElement(val shapeProvider: ShapeProvider, val highlight: () -> Highlight?) :
+    ModifierNodeElement<HighlightNode>() {
 
-    override fun create(): HighlightNode {
-        return HighlightNode(shapeProvider, highlight)
-    }
+    override fun create(): HighlightNode = HighlightNode(shapeProvider, highlight)
 
     override fun update(node: HighlightNode) {
         node.shapeProvider = shapeProvider
@@ -74,10 +70,9 @@ internal class HighlightElement(
     }
 }
 
-internal class HighlightNode(
-    var shapeProvider: ShapeProvider,
-    var highlight: () -> Highlight?
-) : DrawModifierNode, Modifier.Node() {
+internal class HighlightNode(var shapeProvider: ShapeProvider, var highlight: () -> Highlight?) :
+    Modifier.Node(),
+    DrawModifierNode {
 
     override val shouldAutoInvalidate: Boolean = false
 
@@ -110,7 +105,7 @@ internal class HighlightNode(
             val safeSize =
                 IntSize(
                     ceil(size.width).toInt() + 2,
-                    ceil(size.height).toInt() + 2
+                    ceil(size.height).toInt() + 2,
                 )
 
             val outline = shapeProvider.shape.createOutline(size, layoutDirection, density)
@@ -166,7 +161,7 @@ internal class HighlightNode(
                 with(highlight.style) {
                     createShader(
                         shape = shapeProvider.shape,
-                        runtimeShaderCache = runtimeShaderCache
+                        runtimeShaderCache = runtimeShaderCache,
                     )
                 }
             paint.setRuntimeShader(shader)

@@ -20,16 +20,11 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
 import com.ghostmikz.ghostly.ui.backdrop.internal.recordLayer
 
-fun Modifier.layerBackdrop(backdrop: LayerBackdrop): Modifier =
-    this then LayerBackdropElement(backdrop)
+fun Modifier.layerBackdrop(backdrop: LayerBackdrop): Modifier = this then LayerBackdropElement(backdrop)
 
-private class LayerBackdropElement(
-    val backdrop: LayerBackdrop
-) : ModifierNodeElement<LayerBackdropNode>() {
+private class LayerBackdropElement(val backdrop: LayerBackdrop) : ModifierNodeElement<LayerBackdropNode>() {
 
-    override fun create(): LayerBackdropNode {
-        return LayerBackdropNode(backdrop)
-    }
+    override fun create(): LayerBackdropNode = LayerBackdropNode(backdrop)
 
     override fun update(node: LayerBackdropNode) {
         if (node.backdrop != backdrop) {
@@ -53,14 +48,13 @@ private class LayerBackdropElement(
         return true
     }
 
-    override fun hashCode(): Int {
-        return backdrop.hashCode()
-    }
+    override fun hashCode(): Int = backdrop.hashCode()
 }
 
-private class LayerBackdropNode(
-    var backdrop: LayerBackdrop
-) : DrawModifierNode, GlobalPositionAwareModifierNode, Modifier.Node() {
+private class LayerBackdropNode(var backdrop: LayerBackdrop) :
+    Modifier.Node(),
+    DrawModifierNode,
+    GlobalPositionAwareModifierNode {
 
     override fun ContentDrawScope.draw() {
         // Vendored change: record once and composite, rather than upstream's

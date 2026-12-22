@@ -57,10 +57,7 @@ internal class InverseLayerScope : GraphicsLayerScope {
 
     private var matrix: Matrix? = null
 
-    fun DrawTransform.inverseTransform(
-        density: Density,
-        layerBlock: GraphicsLayerScope.() -> Unit
-    ) {
+    fun DrawTransform.inverseTransform(density: Density, layerBlock: GraphicsLayerScope.() -> Unit) {
         this@InverseLayerScope.size = size
         this@InverseLayerScope.density = density.density
         fontScale = density.fontScale
@@ -70,7 +67,7 @@ internal class InverseLayerScope : GraphicsLayerScope {
         inverseTransformAtTopLeft(
             rotationZ = rotationZ,
             scaleX = scaleX,
-            scaleY = scaleY
+            scaleY = scaleY,
         )
     }
 
@@ -102,11 +99,7 @@ internal class InverseLayerScope : GraphicsLayerScope {
         matrix = null
     }
 
-    private fun DrawTransform.inverseTransformAtTopLeft(
-        rotationZ: Float = 0f,
-        scaleX: Float = 1f,
-        scaleY: Float = 1f
-    ) {
+    private fun DrawTransform.inverseTransformAtTopLeft(rotationZ: Float = 0f, scaleX: Float = 1f, scaleY: Float = 1f) {
         if (rotationZ == 0f) {
             if (scaleX != 0f && scaleY != 0f) {
                 scale(1f / scaleX, 1f / scaleY, Offset.Zero)

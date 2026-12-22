@@ -1,5 +1,6 @@
 package com.ghostmikz.ghostly.data
 
+import org.junit.Assert
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -37,11 +38,11 @@ class SongSearchTest {
     }
 
     @Test fun indexLetters() {
-        org.junit.Assert.assertEquals("E", indexLetter("Étude"))
-        org.junit.Assert.assertEquals("B", indexLetter("  boogie"))
-        org.junit.Assert.assertEquals("Х", indexLetter("хайр"))
-        org.junit.Assert.assertEquals("#", indexLetter("99 Luftballons"))
-        org.junit.Assert.assertEquals("#", indexLetter(""))
+        Assert.assertEquals("E", indexLetter("Étude"))
+        Assert.assertEquals("B", indexLetter("  boogie"))
+        Assert.assertEquals("Х", indexLetter("хайр"))
+        Assert.assertEquals("#", indexLetter("99 Luftballons"))
+        Assert.assertEquals("#", indexLetter(""))
     }
 
     @Test fun everyWordMustBeFound() {
@@ -51,9 +52,14 @@ class SongSearchTest {
 
     @Test fun accentedNamesSortWithTheirLetter() {
         val names = listOf("zebra", "Émile", "apple", "eagle", "~tilde", "12 Steps", "Ölgii")
-        assertEquals(listOf("~tilde", "12 Steps", "apple", "eagle", "Émile", "Ölgii", "zebra").map(::indexLetter).distinct(),
-            names.sortedByName { it }.map(::indexLetter).distinct())
-        assertEquals(listOf("apple", "eagle", "Émile"), names.sortedByName { it }.filter { indexLetter(it) in setOf("A", "E") })
+        assertEquals(
+            listOf("~tilde", "12 Steps", "apple", "eagle", "Émile", "Ölgii", "zebra").map(::indexLetter).distinct(),
+            names.sortedByName { it }.map(::indexLetter).distinct(),
+        )
+        assertEquals(
+            listOf("apple", "eagle", "Émile"),
+            names.sortedByName { it }.filter { indexLetter(it) in setOf("A", "E") },
+        )
     }
 
     @Test fun descendingIsTheReverse() {

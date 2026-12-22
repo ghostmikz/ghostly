@@ -10,8 +10,8 @@ class SleepTimerTest {
     }
 
     @Test fun fractionIsTheInverse() {
-        listOf(0f, 0.25f, 0.5f, 1f).forEach { f ->
-            val minutes = SleepTimer.minutesAt(f)
+        listOf(0f, 0.25f, 0.5f, 1f).forEach { fraction ->
+            val minutes = SleepTimer.minutesAt(fraction)
             assertEquals(minutes, SleepTimer.minutesAt(SleepTimer.fractionOf(minutes)))
         }
     }

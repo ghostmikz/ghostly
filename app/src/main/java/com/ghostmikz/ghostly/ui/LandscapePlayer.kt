@@ -1,6 +1,4 @@
 // Ported from BitChord's LandscapePlayer (https://github.com/kushagrasinghx/BitChord, GPLv3).
-// Ghostly has no lyrics, so the right column turns between two pages, the
-// player and the queue, where BitChord's turns between three.
 package com.ghostmikz.ghostly.ui
 
 import androidx.compose.animation.AnimatedContent
@@ -37,50 +35,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-/**
- * The widest the two columns are allowed to get between them, centred in
- * whatever is left over: past a certain measure the extra width is only more
- * empty backdrop between the cover and the controls.
- */
+/** Past this width the extra room is only empty backdrop between the cover and the controls. */
 private val LANDSCAPE_PLAYER_MAX_WIDTH = 1100.dp
 
-/**
- * Below this height the landscape player tightens its right column — smaller
- * transport, shorter gaps — so a phone on its side fits the credits, the
- * scrubber, the transport and the volume bar between its system bars.
- */
+/** Below this height the right column tightens, so a phone on its side fits all of the controls. */
 private val LANDSCAPE_COMPACT_HEIGHT = 440.dp
 
-/** Side margin of the columns: the portrait player's, or tighter on a phone-height window. */
+/** Side margin of the columns. */
 private val PLAYER_GUTTER = 28.dp
 private val LANDSCAPE_GUTTER_COMPACT = 20.dp
 
-/**
- * How the right column hands over between the player and the queue. The left
- * column never moves, so a crossfade is the whole transition — the same page
- * being turned, not a panel being opened.
- */
+/** A crossfade is the whole transition: the left column never moves. */
 private const val LANDSCAPE_PANE_FADE_IN_MS = 220
 private const val LANDSCAPE_PANE_FADE_IN_DELAY_MS = 90
 private const val LANDSCAPE_PANE_FADE_OUT_MS = 140
 
-/** Room above the columns for the sheet's drag handle. */
 private val LANDSCAPE_HANDLE_STRIP = 24.dp
 
 /**
- * The player in a landscape window — a phone on its side, or a tablet.
- *
- * Two columns of equal width. The left one is the same in every state: the
- * cover, and under it the shuffle / repeat / queue row. The right one is one
- * thing at a time: the credits and transport, or the queue. Nothing moves
- * between columns, so opening the queue is only the right column's page
- * being turned.
- *
- * Purely the arrangement: every slot is built by NowPlayingScreen, from the
- * same state the portrait player reads, so rotating mid-song carries the open
- * queue and the playback straight across. Kept inside the safe-drawing insets,
- * since a phone on its side has its system bars and camera cutout down the
- * short edges, while the backdrop behind still runs underneath them.
+ * The player in a landscape window: the cover and its action row on the left, the controls or the
+ * queue on the right. Only the arrangement; NowPlayingScreen builds every slot from the state the
+ * portrait player reads, so rotating mid-song carries everything across.
  */
 @Composable
 internal fun LandscapePlayerLayout(
@@ -88,11 +63,8 @@ internal fun LandscapePlayerLayout(
     onClose: () -> Unit,
     /** Fades the chrome with the sheet while the cover flies to the mini player. */
     fadeRest: Modifier,
-    /** The cover; handed a modifier that already fixes its square size. */
     cover: @Composable (Modifier) -> Unit,
-    /** The row under the cover. */
     actions: @Composable () -> Unit,
-    /** Credits and transport. The flag is a phone-height window. */
     mainPane: @Composable (compact: Boolean) -> Unit,
     queuePane: @Composable () -> Unit,
 ) {
@@ -118,9 +90,8 @@ internal fun LandscapePlayerLayout(
                     .padding(horizontal = gutter),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // The cover is square and takes whichever of the two axes runs out
-                // first once the row below has had its height. Measured, not
-                // estimated, so the row under it can never be pushed off the bottom.
+                // The cover is square and takes whichever axis runs out first. Measured, so the row under it is
+                // never pushed off the bottom.
                 BoxWithConstraints(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentAlignment = Alignment.Center,
@@ -151,8 +122,7 @@ internal fun LandscapePlayerLayout(
             }
         }
 
-        // The sheet closes from a downward drag anywhere, as in portrait; the
-        // handle is the promise of it, and a tap on it closes too.
+        // The sheet closes from a downward drag anywhere; a tap on the handle closes it too.
         Box(
             fadeRest
                 .align(Alignment.TopCenter)

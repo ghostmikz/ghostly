@@ -23,9 +23,8 @@ internal class RuntimeShaderCacheImpl : RuntimeShaderCache {
     private val runtimeShaders = mutableMapOf<String, RuntimeShader>()
 
     @RequiresApi(33)
-    override fun obtainRuntimeShader(key: String, string: String): RuntimeShader {
-        return runtimeShaders.getOrPut(key) { RuntimeShader(string) }
-    }
+    override fun obtainRuntimeShader(key: String, string: String): RuntimeShader =
+        runtimeShaders.getOrPut(key) { RuntimeShader(string) }
 
     fun clear() {
         runtimeShaders.clear()

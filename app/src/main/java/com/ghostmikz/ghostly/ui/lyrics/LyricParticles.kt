@@ -12,12 +12,8 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Glyph positions are cached at layout time; the shared clock is draw-only. */
-internal fun Modifier.lyricParticles(
-    layout: TextLayoutResult?,
-    progress: State<Float>?,
-    room: Dp,
-): Modifier {
+/** Glyph positions are cached at layout time; the shared clock is only read in the draw phase. */
+internal fun Modifier.lyricParticles(layout: TextLayoutResult?, progress: State<Float>?, room: Dp): Modifier {
     if (layout == null || progress == null) return this
     return drawWithCache {
         val text = layout.layoutInput.text.text
@@ -28,8 +24,10 @@ internal fun Modifier.lyricParticles(
             val glyph = layout.getBoundingBox(index)
             TranslationParticle(
                 anchor = glyph.center + Offset(inset, inset),
-                drift = Offset((random.nextFloat() - 0.5f) * 12.dp.toPx(),
-                    -(5f + random.nextFloat() * 11f).dp.toPx()),
+                drift = Offset(
+                    (random.nextFloat() - 0.5f) * 12.dp.toPx(),
+                    -(5f + random.nextFloat() * 11f).dp.toPx(),
+                ),
                 radius = (0.65f + random.nextFloat() * 0.65f).dp.toPx(),
                 delay = 0.16f * index / text.length.coerceAtLeast(1),
             )
@@ -46,8 +44,7 @@ internal fun Modifier.lyricParticles(
                         particle.drift.x * ease,
                         particle.drift.y * ease + 3.dp.toPx() * t * t,
                     )
-                    // Two inexpensive circles give a soft halo without another
-                    // blur layer; opacity rises and falls without a flash.
+                    // Two circles give a soft halo without another blur layer.
                     drawCircle(Color.White, particle.radius * 2.7f, center, alpha = envelope * 0.07f)
                     drawCircle(Color.White, particle.radius, center, alpha = envelope * 0.58f)
                 }

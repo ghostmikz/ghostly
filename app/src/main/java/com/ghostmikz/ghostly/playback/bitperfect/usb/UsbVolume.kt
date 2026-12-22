@@ -17,11 +17,7 @@ internal fun interface UsbControl {
     fun transfer(input: Boolean, request: Int, value: Int, index: Int, data: ByteArray)
 }
 
-/**
- * USB Audio Feature Unit volume: the DAC's own attenuator, set in signed
- * 1/256 dB. This is how direct USB output gets a volume at all without
- * scaling a single sample.
- */
+/** USB Audio Feature Unit volume: the DAC's own attenuator, in signed 1/256 dB. */
 internal object UsbVolume {
 
     data class Feature(val unit: Int, val interface_: Int, val uac2: Boolean, val channels: List<Int>)
@@ -32,17 +28,13 @@ internal object UsbVolume {
         val maxDb: Double = 0.0,
         val currentDb: Double = 0.0,
         /**
-         * The quietest channel before startup attenuation; restoring an earlier
-         * setting must respect a DAC volume knob that was turned down since.
+         * The quietest channel before startup attenuation. Restoring an earlier level must respect a knob
+         * that was turned down since.
          */
         val restoreLimitDb: Double = 0.0,
     )
 
-    /**
-     * Follows only an unambiguous playback terminal chain. Never changes a
-     * capture Feature Unit or guesses which input of a mixer or selector is
-     * routed; any doubt means no hardware volume.
-     */
+    /** Follows only an unambiguous playback terminal chain; any doubt means no hardware volume. */
     fun feature(raw: ByteArray, interface_: Int, terminal: Int, channels: Int): Feature? {
         var active = false
         var uac2 = false
@@ -53,9 +45,10 @@ internal object UsbVolume {
         while (offset + 2 <= raw.size) {
             val len = raw[offset].toInt() and 255
             if (len < 2 || len > raw.size - offset) return null
-            val d = raw.copyOfRange(offset, offset + len)
+            val descriptor = raw.copyOfRange(offset, offset + len)
             offset += len
-            fun u(i: Int) = d[i].toInt() and 255
+
+            fun u(i: Int) = descriptor[i].toInt() and 255
             if (u(1) == 4 && len >= 9) {
                 active = u(2) == interface_ && u(5) == 1 && u(6) == 1
                 uac2 = u(7) == 0x20
@@ -65,11 +58,13 @@ internal object UsbVolume {
                         sources[u(3)] = u(7)
                         outputs += u(3)
                     }
+
                     6 -> if (len >= 7) {
                         sources[u(3)] = u(4)
                         val size = if (uac2) 4 else u(5)
                         val start = if (uac2) 5 else 6
                         if (size == 0 || size > 4 || len < start + size + 1) continue
+
                         fun writable(channel: Int): Boolean {
                             val pos = start + channel * size
                             if (pos + size >= len) return false
@@ -109,17 +104,18 @@ internal object UsbVolume {
         }
 
         companion object {
-            fun parse(bytes: ByteArray, at: Int = 0): Range {
-                val r = Range(s16(bytes, at), s16(bytes, at + 2), s16(bytes, at + 4))
-                if (r.min == Short.MIN_VALUE.toInt() || r.min > r.max || r.step < 0) {
+            fun parse(bytes: ByteArray, offset: Int = 0): Range {
+                val range = Range(s16(bytes, offset), s16(bytes, offset + 2), s16(bytes, offset + 4))
+                if (range.min == Short.MIN_VALUE.toInt() || range.min > range.max || range.step < 0) {
                     throw IllegalStateException("Invalid USB volume range")
                 }
-                return r
+                return range
             }
         }
     }
 
-    private fun s16(bytes: ByteArray, at: Int): Int = ((bytes[at].toInt() and 255) or (bytes[at + 1].toInt() shl 8))
+    private fun s16(bytes: ByteArray, offset: Int): Int =
+        ((bytes[offset].toInt() and 255) or (bytes[offset + 1].toInt() shl 8))
 
     private fun le16(value: Int) = byteArrayOf(value.toByte(), (value shr 8).toByte())
 
@@ -141,10 +137,8 @@ internal object UsbVolume {
         }
 
         /**
-         * Puts every channel back to the level it had before [open], so the
-         * DAC is left as it was found. The attenuator lives in the DAC, not in
-         * the stream, and would otherwise follow it into Android's own driver
-         * and every other app.
+         * Puts every channel back to the level it had before [open], or the attenuation would follow the
+         * DAC into every other app.
          */
         fun restore(control: UsbControl): Snapshot = setTargets(control, original)
 
@@ -153,8 +147,7 @@ internal object UsbVolume {
             var loudest = Short.MIN_VALUE.toInt()
             for ((i, channel) in feature.channels.withIndex()) {
                 val target = targets[i]
-                // -32768 is USB's negative infinity. A channel already silent is
-                // kept silent; startup must never raise a quieter channel.
+                // -32768 is USB's negative infinity. A silent channel is kept silent.
                 val value = if (target == Short.MIN_VALUE.toInt()) {
                     target
                 } else {
@@ -183,9 +176,8 @@ internal object UsbVolume {
             private const val STARTUP_DB = -40
 
             /**
-             * Reads every controlled channel's range and current level, then
-             * lowers each to at most [STARTUP_DB] — never raising one — and
-             * confirms by read-back before any audio may play.
+             * Lowers each channel to at most [STARTUP_DB], never raising one, and confirms by read-back before
+             * any audio may play.
              */
             fun open(control: UsbControl, feature: Feature): Volume {
                 val index = (feature.unit shl 8) or feature.interface_
@@ -222,8 +214,8 @@ internal object UsbVolume {
                         listOf(Range.parse(all))
                     }
                 }
-                val min = ranges.maxOf { r -> r.minOf { it.min } }
-                val max = minOf(ranges.minOf { r -> r.maxOf { it.max } }, 0)
+                val min = ranges.maxOf { channel -> channel.minOf { it.min } }
+                val max = minOf(ranges.minOf { channel -> channel.maxOf { it.max } }, 0)
                 if (min >= max || min > STARTUP_DB * 256) {
                     throw IllegalStateException("USB volume cannot provide startup attenuation")
                 }

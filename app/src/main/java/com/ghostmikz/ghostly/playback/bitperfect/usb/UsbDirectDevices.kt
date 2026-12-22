@@ -21,14 +21,9 @@ import android.os.Build
 import android.util.Log
 
 /**
- * The USB side of the direct driver that is not about streaming: which
- * attached device is a USB audio DAC, Android's permission to open it, its
- * descriptors, and the volume the listener last chose on it.
- *
- * Permission is asked for once, when the mode is on and a DAC is attached;
- * the answer arrives asynchronously, and [onChanged] tells the player to
- * re-decide its output. Descriptors are read once per attachment, because
- * the playback thread asks "could this track go direct?" for every format.
+ * Which attached device is a USB audio DAC, Android's permission to open it, its descriptors, and
+ * the volume last chosen on it. Descriptors are read once per attachment, because the playback
+ * thread asks for every format.
  */
 internal object UsbDirectDevices {
 
@@ -61,7 +56,9 @@ internal object UsbDirectDevices {
                     // A flash drive or a keyboard is nothing to re-route for.
                     if (isAudio(device)) onChanged?.invoke()
                 }
+
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> if (isAudio(device)) onChanged?.invoke()
+
                 permissionAction -> {
                     synchronized(this@UsbDirectDevices) { requested = null }
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
@@ -94,7 +91,9 @@ internal object UsbDirectDevices {
 
     /** The first attached device with a USB Audio streaming interface, by device id. */
     fun audioDevice(manager: UsbManager): UsbDevice? =
-        runCatching { manager.deviceList.values }.getOrDefault(emptyList()).sortedBy { it.deviceId }.firstOrNull(::isAudio)
+        runCatching { manager.deviceList.values }.getOrDefault(emptyList()).sortedBy { it.deviceId }.firstOrNull(
+            ::isAudio,
+        )
 
     /** Whether [device] has a USB Audio streaming interface. */
     fun isAudio(device: UsbDevice): Boolean = (0 until device.interfaceCount).any {
@@ -118,7 +117,10 @@ internal object UsbDirectDevices {
             flags,
         )
         runCatching { manager.requestPermission(device, intent) }
-            .onFailure { requested = null; Log.w(TAG, "USB permission request failed", it) }
+            .onFailure {
+                requested = null
+                Log.w(TAG, "USB permission request failed", it)
+            }
     }
 
     /** The DAC's descriptors, read once per attachment; null without permission. */

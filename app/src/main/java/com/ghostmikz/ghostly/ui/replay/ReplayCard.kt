@@ -1,8 +1,4 @@
-/*
- * Ported from BitChord's ReplayCard (https://github.com/kushagrasinghx/BitChord, GPLv3).
- * The backdrop is Ghostly's own port of the player mesh, read from the local cover, and
- * the mark in the corner is Ghostly's ghost instead of BitChord's logo.
- */
+/* Ported from BitChord's ReplayCard (https://github.com/kushagrasinghx/BitChord, GPLv3). */
 package com.ghostmikz.ghostly.ui.replay
 
 import androidx.compose.foundation.Image
@@ -48,32 +44,8 @@ import com.ghostmikz.ghostly.ui.rotated
 import java.util.Locale
 
 /**
- * One headline number, as a card you could keep in a wallet.
- *
- * ## Why a card
- *
- * A Replay's four headline facts — minutes, artist, song, album — are four
- * unlike things, and a grid of tiles gives no clue that they are peers or that
- * any of them leads anywhere. A card is a thing people already know how to read:
- * it holds one fact, it has a *front* you look at rather than a list you scan,
- * and a row of them says "there are four of these" without a heading saying so.
- * Tapping one opens Replay at the chart it summarises.
- *
- * ## Why it is built like a real one
- *
- *  - the **proportions** are the real ones, 85.6 × 54mm, so 1.586:1;
- *  - the **cardholder line and member-since date** are the part that makes it
- *    *yours*;
- *  - the **embossing** — a monospaced face, wide tracking, a dark offset shadow
- *    under a pale gradient fill — is how a real card's raised type catches the
- *    light;
- *  - the **logo sits top-right**, opposite what the card is for.
- *
- * ## Why the background is the player's own mesh
- *
- * Sampled from the artwork this card is about, so no two people's cards look
- * alike and each one is lit by the record it is describing. Drawn once and held
- * still.
+ * One headline number, drawn like a bank card: real proportions, embossed type and a cardholder
+ * line, over a mesh of the artwork's own colours.
  */
 @Composable
 fun ReplayCreditCard(
@@ -81,7 +53,7 @@ fun ReplayCreditCard(
     value: String,
     detail: String?,
     artwork: String?,
-    /** Whose card it is. Empty falls back to [DEFAULT_REPLAY_HOLDER]. */
+    /** Falls back to [DEFAULT_REPLAY_HOLDER] when empty. */
     holder: String,
     /** `MM/YY`, or null when there is nothing to date it from. */
     memberSince: String?,
@@ -102,9 +74,7 @@ fun ReplayCreditCard(
             blurRadius = 34.dp,
             animated = false,
         )
-        // Deepened towards the foot, where the embossed lines are: the mesh is
-        // built to be bright and those lines are pale, and without this the
-        // cardholder name lands on whichever blob happened to drift under it.
+        // Darkened towards the foot, where the pale embossed lines are.
         Box(
             Modifier
                 .fillMaxSize()
@@ -118,8 +88,7 @@ fun ReplayCreditCard(
         )
 
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp)) {
-            // The two things a card says about itself, at the two corners a card
-            // says them from: what it is on the left, whose it is on the right.
+            // What the card is on the left, whose it is on the right.
             Row(verticalAlignment = Alignment.Top) {
                 Text(
                     text = "Your listening experience".uppercase(Locale.getDefault()),
@@ -156,8 +125,7 @@ fun ReplayCreditCard(
                 color = Color.White.copy(alpha = 0.65f),
             )
 
-            // Weighted either side rather than pinned to the foot, so the figure
-            // sits where a card's number sits — across the middle.
+            // Weighted either side, so the figure sits where a card's number does.
             Spacer(Modifier.weight(0.85f))
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
@@ -197,9 +165,8 @@ fun ReplayCreditCard(
 }
 
 /**
- * Ghostly's mark, where BitChord puts its logo. The launcher foreground carries
- * the adaptive icon's safe-zone margin, so it is drawn larger than its slot and
- * left to overhang it.
+ * The launcher foreground carries the adaptive icon's safe-zone margin, so it is drawn larger than
+ * its slot.
  */
 @Composable
 internal fun GhostlyMark(modifier: Modifier = Modifier, drawn: Dp = 52.dp) {
@@ -212,14 +179,7 @@ internal fun GhostlyMark(modifier: Modifier = Modifier, drawn: Dp = 52.dp) {
     }
 }
 
-/**
- * A line pressed into the card rather than printed on it.
- *
- * Monospaced and widely tracked because that is what a card embosser produces —
- * fixed-pitch dies on a fixed-pitch wheel. The shadow supplies the rest: dark,
- * offset down, under a fill that is brightest at the top edge, which is a raised
- * surface lit from above.
- */
+/** Text that looks pressed into the card: monospaced, widely tracked, with a dark offset shadow. */
 @Composable
 private fun Embossed(text: String, size: TextUnit) {
     Text(
@@ -237,10 +197,7 @@ private fun Embossed(text: String, size: TextUnit) {
     )
 }
 
-/**
- * A rank badge. Number one is the accent; the rest are quiet, because a chart
- * where every position shouts has no first place.
- */
+/** Only number one gets the accent. */
 @Composable
 fun RankBadge(rank: Int, accent: Color, modifier: Modifier = Modifier, quiet: Color = Color.White.copy(alpha = 0.45f)) {
     Text(
@@ -256,12 +213,7 @@ fun RankBadge(rank: Int, accent: Color, modifier: Modifier = Modifier, quiet: Co
     )
 }
 
-/**
- * A stand-in cover for a row that has no artwork — a genre, which is a word
- * rather than a release, or a file with no cover. Its initial on a colour
- * derived from the word itself, so the same genre is the same colour every time
- * the page is opened.
- */
+/** Stands in for a missing cover. The colour comes from the word, so a genre keeps its colour every time. */
 @Composable
 fun InitialTile(text: String, size: Dp, shape: Shape) {
     val hue = (text.hashCode().toFloat() % 360f + 360f) % 360f
@@ -282,12 +234,12 @@ fun InitialTile(text: String, size: Dp, shape: Shape) {
     }
 }
 
-/** The fill on every raised line: bright along the top edge, cooler below. */
+/** Bright along the top edge, cooler below. */
 private val PolishedInk = Brush.verticalGradient(
     listOf(Color(0xFFFFFFFF), Color(0xFFF3F4F8), Color(0xFFC9CCD6)),
 )
 
-/** What makes the fill above read as raised rather than merely pale. */
+/** Makes the fill above read as raised. */
 private val EmbossShadow = Shadow(
     color = Color(0x99000000),
     offset = Offset(0f, 2.5f),
@@ -296,5 +248,4 @@ private val EmbossShadow = Shadow(
 
 private val CardShape = RoundedCornerShape(20.dp)
 
-/** 85.6mm × 54mm, which is what makes the shape read as a card. */
 internal const val CARD_RATIO = 1.586f

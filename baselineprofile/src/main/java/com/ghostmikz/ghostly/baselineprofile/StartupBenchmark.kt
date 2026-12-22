@@ -11,8 +11,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Cold start with and without the profile, to check it helps:
- *   ./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest
+ * Compares cold starts with and without the profile. Run with `./gradlew
+ * :baselineprofile:connectedBenchmarkReleaseAndroidTest`.
  */
 @RunWith(AndroidJUnit4::class)
 class StartupBenchmark {
@@ -31,7 +31,10 @@ class StartupBenchmark {
         compilationMode = mode,
         startupMode = StartupMode.COLD,
         iterations = 10,
-        setupBlock = { grantPermissions(device); pressHome() },
+        setupBlock = {
+            grantPermissions(device)
+            pressHome()
+        },
     ) {
         startActivityAndWait()
     }

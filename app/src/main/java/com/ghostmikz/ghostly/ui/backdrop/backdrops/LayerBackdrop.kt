@@ -33,17 +33,15 @@ private val DefaultOnDraw: ContentDrawScope.() -> Unit = { drawContent() }
 @Composable
 fun rememberLayerBackdrop(
     graphicsLayer: GraphicsLayer = rememberGraphicsLayer(),
-    onDraw: ContentDrawScope.() -> Unit = DefaultOnDraw
-): LayerBackdrop {
-    return remember(graphicsLayer, onDraw) {
-        LayerBackdrop(graphicsLayer, onDraw)
-    }
+    onDraw: ContentDrawScope.() -> Unit = DefaultOnDraw,
+): LayerBackdrop = remember(graphicsLayer, onDraw) {
+    LayerBackdrop(graphicsLayer, onDraw)
 }
 
 @Stable
 class LayerBackdrop internal constructor(
     val graphicsLayer: GraphicsLayer,
-    internal val onDraw: ContentDrawScope.() -> Unit
+    internal val onDraw: ContentDrawScope.() -> Unit,
 ) : Backdrop {
 
     override val isCoordinatesDependent: Boolean = true
@@ -55,7 +53,7 @@ class LayerBackdrop internal constructor(
     override fun DrawScope.drawBackdrop(
         density: Density,
         coordinates: LayoutCoordinates?,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
     ) {
         val coordinates = coordinates ?: return
         val layerCoordinates = layerCoordinates ?: return
@@ -76,8 +74,6 @@ class LayerBackdrop internal constructor(
         }
     }
 
-    private fun obtainInverseLayerScope(): InverseLayerScope {
-        return inverseLayerScope?.apply { reset() }
-            ?: InverseLayerScope().also { inverseLayerScope = it }
-    }
+    private fun obtainInverseLayerScope(): InverseLayerScope = inverseLayerScope?.apply { reset() }
+        ?: InverseLayerScope().also { inverseLayerScope = it }
 }

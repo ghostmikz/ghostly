@@ -5,7 +5,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SongKeysTest {
-    private fun keysOf(vararg songs: Song) = songs.associate { it.id to SongKeys.Known(SongKeys.keyOf(it), SongKeys.fileOf(it)) }
+    private fun keysOf(vararg songs: Song) =
+        songs.associate { it.id to SongKeys.Known(SongKeys.keyOf(it), SongKeys.fileOf(it)) }
+
     private fun movesFor(known: Map<Long, SongKeys.Known>, songs: List<Song>) = SongKeys.movesFor(known, songs).all
 
     @Test fun sameSongSameIdStays() {

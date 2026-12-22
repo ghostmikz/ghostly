@@ -8,8 +8,6 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.provider.MediaStore
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -17,30 +15,31 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
- * Edits the tags inside MP3 and FLAC files. Only the fields that changed are
- * rewritten; every other frame or comment (cover, lyrics, ReplayGain, track
- * totals, extra artists) is copied over byte for byte, and the audio after the
- * tags is never touched. A file the rewriter doesn't fully understand is left
- * alone rather than guessed at.
+ * Edits the tags inside MP3 and FLAC files. Only the changed fields are rewritten; every other
+ * frame is copied byte for byte, and the audio is never touched. A file the rewriter doesn't fully
+ * understand is left alone.
  */
 object TagWriter {
 
     enum class Field { TITLE, ARTIST, ALBUM, ALBUM_ARTIST, TRACK, DISC, GENRE, YEAR }
 
-    /** Ghostly asks Android for leave to change the file, which needs Android 11. */
+    /** Asking Android for leave to change a file needs Android 11. */
     fun canEdit(song: Song): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && extension(song) in setOf("mp3", "flac")
 
     private fun extension(song: Song): String = song.fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
 
-    /** The file's own tags as the form shows them, falling back to what Ghostly already knows. */
+    /** Falls back to what Ghostly already knows. */
     suspend fun read(context: Context, song: Song): Map<Field, String> = withContext(Dispatchers.IO) {
-        val r = MediaMetadataRetriever()
-        fun get(key: Int) = runCatching { r.extractMetadata(key) }.getOrNull()?.trim().orEmpty()
+        val retriever = MediaMetadataRetriever()
+
+        fun get(key: Int) = runCatching { retriever.extractMetadata(key) }.getOrNull()?.trim().orEmpty()
         try {
-            runCatching { r.setDataSource(context, song.uri) }
+            runCatching { retriever.setDataSource(context, song.uri) }
             mapOf(
                 Field.TITLE to get(MediaMetadataRetriever.METADATA_KEY_TITLE).ifEmpty { song.title },
                 Field.ARTIST to get(MediaMetadataRetriever.METADATA_KEY_ARTIST),
@@ -51,19 +50,21 @@ object TagWriter {
                 Field.DISC to get(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER).substringBefore('/'),
                 Field.GENRE to get(MediaMetadataRetriever.METADATA_KEY_GENRE),
                 Field.YEAR to get(MediaMetadataRetriever.METADATA_KEY_YEAR)
-                    .ifEmpty { get(MediaMetadataRetriever.METADATA_KEY_DATE).take(4).takeIf { y -> y.length == 4 && y.all(Char::isDigit) }.orEmpty() }
+                    .ifEmpty {
+                        get(MediaMetadataRetriever.METADATA_KEY_DATE).take(4).takeIf { y ->
+                            y.length == 4 && y.all(Char::isDigit)
+                        }.orEmpty()
+                    }
                     .ifEmpty { song.year.takeIf { it > 0 }?.toString().orEmpty() },
             )
         } finally {
-            runCatching { r.release() }
+            runCatching { retriever.release() }
         }
     }
 
     /**
-     * Writes [changes] (a field set to "" is removed) into the song's file. Call
-     * once Android has granted the write (MediaStore.createWriteRequest). The new
-     * file is built in the cache first; if putting it back fails part way, the
-     * original bytes are written back.
+     * Writes [changes] (a field set to "" is removed). Call once Android has granted the write
+     * (MediaStore.createWriteRequest). If writing back fails part way, the original bytes are restored.
      */
     suspend fun save(context: Context, song: Song, changes: Map<Field, String>): Boolean = withContext(Dispatchers.IO) {
         if (changes.isEmpty()) return@withContext true
@@ -85,10 +86,17 @@ object TagWriter {
             }
             if (!ok || rewritten.length() == 0L) return@withContext false
             val written = runCatching {
-                resolver.openOutputStream(song.uri, "wt")?.use { out -> rewritten.inputStream().use { it.copyTo(out) } } != null
+                val copied = resolver.openOutputStream(song.uri, "wt")?.use { out ->
+                    rewritten.inputStream().use { it.copyTo(out) }
+                }
+                copied != null
             }.getOrDefault(false)
             if (!written) {
-                runCatching { resolver.openOutputStream(song.uri, "wt")?.use { out -> original.inputStream().use { it.copyTo(out) } } }
+                runCatching {
+                    resolver.openOutputStream(song.uri, "wt")?.use { out ->
+                        original.inputStream().use { it.copyTo(out) }
+                    }
+                }
                 return@withContext false
             }
             path(context, song)?.let { MediaScannerConnection.scanFile(context, arrayOf(it), null, null) }
@@ -105,8 +113,6 @@ object TagWriter {
             if (it.moveToFirst()) it.getString(0) else null
         }
     }.getOrNull()
-
-    // ---------- FLAC: the VORBIS_COMMENT block ----------
 
     private const val MAX_TAG_BYTES = 24 * 1024 * 1024
 
@@ -126,7 +132,7 @@ object TagWriter {
         if (String(magic, Charsets.ISO_8859_1) != "fLaC") return false
         val blocks = ArrayList<Pair<Int, ByteArray>>()
         var vendor = "Ghostly"
-        // Entries as they were, in order; a key can appear more than once (two ARTISTs).
+        // In file order; a key can appear more than once (two ARTISTs).
         var comments: MutableList<String> = ArrayList()
         var commentsAt = -1
         var total = 0
@@ -135,7 +141,9 @@ object TagWriter {
             val last = (header[0].toInt() and 0x80) != 0
             val type = header[0].toInt() and 0x7F
             if (type == 127) return false
-            val length = ((header[1].toInt() and 0xFF) shl 16) or ((header[2].toInt() and 0xFF) shl 8) or (header[3].toInt() and 0xFF)
+            val length =
+                ((header[1].toInt() and 0xFF) shl 16) or ((header[2].toInt() and 0xFF) shl 8) or
+                    (header[3].toInt() and 0xFF)
             total += length
             if (total > MAX_TAG_BYTES) return false
             val payload = readExact(input, length) ?: return false
@@ -152,8 +160,11 @@ object TagWriter {
         }
         for ((field, value) in changes) {
             val keys = VORBIS_KEYS.getValue(field)
-            val at = comments.indexOfFirst { c -> keys.any { c.substringBefore('=').equals(it, ignoreCase = true) } }
-            comments.removeAll { c -> keys.any { c.substringBefore('=').equals(it, ignoreCase = true) } }
+            val at =
+                comments.indexOfFirst { comment ->
+                    keys.any { comment.substringBefore('=').equals(it, ignoreCase = true) }
+                }
+            comments.removeAll { comment -> keys.any { comment.substringBefore('=').equals(it, ignoreCase = true) } }
             if (value.isNotBlank()) {
                 // DATE is the standard name; Android only takes a FLAC's year from YEAR.
                 val entries = (if (field == Field.YEAR) keys else keys.take(1)).map { it + "=" + value.trim() }
@@ -161,7 +172,13 @@ object TagWriter {
             }
         }
         // Where the old block was, else straight after STREAMINFO.
-        val insert = if (commentsAt >= 0) commentsAt else if (blocks.firstOrNull()?.first == 0) 1 else 0
+        val insert = if (commentsAt >= 0) {
+            commentsAt
+        } else if (blocks.firstOrNull()?.first == 0) {
+            1
+        } else {
+            0
+        }
         blocks.add(insert, 4 to encodeVorbis(vendor, comments))
         output.write(magic)
         blocks.forEachIndexed { i, (type, payload) ->
@@ -179,19 +196,23 @@ object TagWriter {
 
     private fun parseVorbis(data: ByteArray): Pair<String, List<String>>? {
         if (data.size < 8) return null
-        var at = 0
-        val vendorLength = le32(data, at); at += 4
-        if (vendorLength < 0 || at + vendorLength + 4 > data.size) return null
-        val vendor = String(data, at, vendorLength, Charsets.UTF_8); at += vendorLength
-        val count = le32(data, at); at += 4
+        var offset = 0
+        val vendorLength = le32(data, offset)
+        offset += 4
+        if (vendorLength < 0 || offset + vendorLength + 4 > data.size) return null
+        val vendor = String(data, offset, vendorLength, Charsets.UTF_8)
+        offset += vendorLength
+        val count = le32(data, offset)
+        offset += 4
         if (count < 0) return null
         val out = ArrayList<String>()
         repeat(count) {
-            if (at + 4 > data.size) return null
-            val length = le32(data, at); at += 4
-            if (length < 0 || at + length > data.size) return null
-            out += String(data, at, length, Charsets.UTF_8)
-            at += length
+            if (offset + 4 > data.size) return null
+            val length = le32(data, offset)
+            offset += 4
+            if (length < 0 || offset + length > data.size) return null
+            out += String(data, offset, length, Charsets.UTF_8)
+            offset += length
         }
         return vendor to out
     }
@@ -199,16 +220,16 @@ object TagWriter {
     private fun encodeVorbis(vendor: String, comments: List<String>): ByteArray {
         val out = ByteArrayOutputStream()
         val v = vendor.toByteArray(Charsets.UTF_8)
-        writeLe32(out, v.size); out.write(v)
+        writeLe32(out, v.size)
+        out.write(v)
         writeLe32(out, comments.size)
-        for (c in comments) {
-            val b = c.toByteArray(Charsets.UTF_8)
-            writeLe32(out, b.size); out.write(b)
+        for (comment in comments) {
+            val encoded = comment.toByteArray(Charsets.UTF_8)
+            writeLe32(out, encoded.size)
+            out.write(encoded)
         }
         return out.toByteArray()
     }
-
-    // ---------- MP3: the ID3v2 tag at the front ----------
 
     private val ID3_FRAMES = mapOf(
         Field.TITLE to listOf("TIT2"),
@@ -224,9 +245,8 @@ object TagWriter {
     private class Frame(val id: String, val flags: ByteArray, val payload: ByteArray)
 
     /**
-     * Keeps the tag's own version (2.3 or 2.4). Refuses an unsynchronised tag, the
-     * old 2.2 layout and a frame that runs past the tag's end, rather than risk
-     * writing a broken file.
+     * Keeps the tag's version (2.3 or 2.4). Refuses unsynchronised tags, the old 2.2 layout and frames
+     * that run past the tag's end, rather than risk writing a broken file.
      */
     internal fun rewriteMp3(input: InputStream, output: OutputStream, changes: Map<Field, String>): Boolean {
         val head = ByteArray(10)
@@ -243,28 +263,29 @@ object TagWriter {
             if (size > MAX_TAG_BYTES) return false
             val body = readExact(input, size) ?: return false
             if (major == 4 && (flags and 0x10) != 0) readExact(input, 10) ?: return false
-            var at = 0
+            var offset = 0
             if ((flags and 0x40) != 0) {
                 if (body.size < 4) return false
-                at = if (major == 4) syncsafe(body, 0) else 4 + be32(body, 0)
-                if (at < 0 || at > body.size) return false
+                offset = if (major == 4) syncsafe(body, 0) else 4 + be32(body, 0)
+                if (offset < 0 || offset > body.size) return false
             }
-            while (at + 10 <= body.size) {
-                if (body[at] == 0.toByte()) break
-                val id = String(body, at, 4, Charsets.ISO_8859_1)
+            while (offset + 10 <= body.size) {
+                if (body[offset] == 0.toByte()) break
+                val id = String(body, offset, 4, Charsets.ISO_8859_1)
                 if (!id.all { it in 'A'..'Z' || it in '0'..'9' }) return false
-                val length = if (major == 4) syncsafe(body, at + 4) else be32(body, at + 4)
-                val frameFlags = body.copyOfRange(at + 8, at + 10)
-                at += 10
-                if (length < 0 || at + length > body.size) return false
-                frames += Frame(id, frameFlags, body.copyOfRange(at, at + length))
-                at += length
+                val length = if (major == 4) syncsafe(body, offset + 4) else be32(body, offset + 4)
+                val frameFlags = body.copyOfRange(offset + 8, offset + 10)
+                offset += 10
+                if (length < 0 || offset + length > body.size) return false
+                frames += Frame(id, frameFlags, body.copyOfRange(offset, offset + length))
+                offset += length
             }
         } else if (got > 0) {
             leftover = head.copyOf(got)
         }
 
         val changedIds = changes.keys.flatMap { ID3_FRAMES.getValue(it) }.toSet()
+
         // "3/12": a changed track or disc number keeps the total it had.
         fun total(id: String) = frames.firstOrNull { it.id == id }?.let { decodeText(it.payload) }
             ?.substringAfter('/', "")?.trim()?.takeIf { it.isNotEmpty() }
@@ -283,12 +304,12 @@ object TagWriter {
         val kept = frames.filter { it.id !in changedIds }
 
         val body = ByteArrayOutputStream()
-        for (f in written + kept) {
-            body.write(f.id.toByteArray(Charsets.ISO_8859_1))
-            val n = f.payload.size
-            if (major == 4) writeSyncsafe(body, n) else writeBe32(body, n)
-            body.write(f.flags)
-            body.write(f.payload)
+        for (frame in written + kept) {
+            body.write(frame.id.toByteArray(Charsets.ISO_8859_1))
+            val payloadSize = frame.payload.size
+            if (major == 4) writeSyncsafe(body, payloadSize) else writeBe32(body, payloadSize)
+            body.write(frame.flags)
+            body.write(frame.payload)
         }
         val bytes = body.toByteArray()
         output.write(byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), major.toByte(), 0, 0))
@@ -302,7 +323,13 @@ object TagWriter {
 
     /** 2.3 takes UTF-16 with a byte order mark; 2.4 takes UTF-8. */
     private fun encodeText(text: String, major: Int): ByteArray {
-        val (encoding, bytes) = if (major == 4) 3 to text.toByteArray(Charsets.UTF_8) else 1 to text.toByteArray(Charsets.UTF_16)
+        val (encoding, bytes) = if (major ==
+            4
+        ) {
+            3 to text.toByteArray(Charsets.UTF_8)
+        } else {
+            1 to text.toByteArray(Charsets.UTF_16)
+        }
         return byteArrayOf(encoding.toByte()) + bytes
     }
 
@@ -319,54 +346,58 @@ object TagWriter {
         return text.trimEnd('\u0000')
     }
 
-    // ---------- bytes ----------
-
     private fun readExact(input: InputStream, count: Int): ByteArray? {
         if (count < 0) return null
         val buf = ByteArray(count)
-        var at = 0
-        while (at < count) {
-            val n = input.read(buf, at, count - at)
-            if (n <= 0) return null
-            at += n
+        var offset = 0
+        while (offset < count) {
+            val bytesRead = input.read(buf, offset, count - offset)
+            if (bytesRead <= 0) return null
+            offset += bytesRead
         }
         return buf
     }
 
     private fun readUpTo(input: InputStream, buf: ByteArray): Int {
-        var at = 0
-        while (at < buf.size) {
-            val n = input.read(buf, at, buf.size - at)
-            if (n <= 0) break
-            at += n
+        var offset = 0
+        while (offset < buf.size) {
+            val bytesRead = input.read(buf, offset, buf.size - offset)
+            if (bytesRead <= 0) break
+            offset += bytesRead
         }
-        return at
+        return offset
     }
 
-    private fun syncsafe(b: ByteArray, o: Int): Int =
-        ((b[o].toInt() and 0x7F) shl 21) or ((b[o + 1].toInt() and 0x7F) shl 14) or
-            ((b[o + 2].toInt() and 0x7F) shl 7) or (b[o + 3].toInt() and 0x7F)
+    private fun syncsafe(bytes: ByteArray, offset: Int): Int =
+        ((bytes[offset].toInt() and 0x7F) shl 21) or ((bytes[offset + 1].toInt() and 0x7F) shl 14) or
+            ((bytes[offset + 2].toInt() and 0x7F) shl 7) or (bytes[offset + 3].toInt() and 0x7F)
 
-    private fun be32(b: ByteArray, o: Int): Int =
-        ((b[o].toInt() and 0xFF) shl 24) or ((b[o + 1].toInt() and 0xFF) shl 16) or
-            ((b[o + 2].toInt() and 0xFF) shl 8) or (b[o + 3].toInt() and 0xFF)
+    private fun be32(bytes: ByteArray, offset: Int): Int =
+        ((bytes[offset].toInt() and 0xFF) shl 24) or ((bytes[offset + 1].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 8) or (bytes[offset + 3].toInt() and 0xFF)
 
-    private fun le32(b: ByteArray, o: Int): Int =
-        (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or
-            ((b[o + 2].toInt() and 0xFF) shl 16) or ((b[o + 3].toInt() and 0xFF) shl 24)
+    private fun le32(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or ((bytes[offset + 3].toInt() and 0xFF) shl 24)
 
     private fun writeSyncsafe(out: OutputStream, v: Int) {
-        out.write((v ushr 21) and 0x7F); out.write((v ushr 14) and 0x7F)
-        out.write((v ushr 7) and 0x7F); out.write(v and 0x7F)
+        out.write((v ushr 21) and 0x7F)
+        out.write((v ushr 14) and 0x7F)
+        out.write((v ushr 7) and 0x7F)
+        out.write(v and 0x7F)
     }
 
     private fun writeBe32(out: OutputStream, v: Int) {
-        out.write((v ushr 24) and 0xFF); out.write((v ushr 16) and 0xFF)
-        out.write((v ushr 8) and 0xFF); out.write(v and 0xFF)
+        out.write((v ushr 24) and 0xFF)
+        out.write((v ushr 16) and 0xFF)
+        out.write((v ushr 8) and 0xFF)
+        out.write(v and 0xFF)
     }
 
     private fun writeLe32(out: OutputStream, v: Int) {
-        out.write(v and 0xFF); out.write((v ushr 8) and 0xFF)
-        out.write((v ushr 16) and 0xFF); out.write((v ushr 24) and 0xFF)
+        out.write(v and 0xFF)
+        out.write((v ushr 8) and 0xFF)
+        out.write((v ushr 16) and 0xFF)
+        out.write((v ushr 24) and 0xFF)
     }
 }

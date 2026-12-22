@@ -82,20 +82,48 @@ val LocalPalette = staticCompositionLocalOf { DarkPalette }
 
 /** Colors for the current theme. Read inside composables. */
 object GhostlyColors {
-    val Background: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.background
-    val Surface: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.surface
-    val Card: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.card
-    val CardHigh: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.cardHigh
-    val Outline: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.outline
-    val Text: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.text
-    val TextSecondary: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.textSecondary
-    val Divider: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.divider
-    val Bar: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.bar
-    val MiniBar: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.miniBar
-    val BarBorder: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.barBorder
-    val Selected: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.selected
-    val PlaceholderIcon: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.placeholderIcon
-    val SwitchOff: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.switchOff
+    val Background: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.background
+    val Surface: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.surface
+    val Card: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.card
+    val CardHigh: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.cardHigh
+    val Outline: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.outline
+    val Text: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.text
+    val TextSecondary: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.textSecondary
+    val Divider: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.divider
+    val Bar: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.bar
+    val MiniBar: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.miniBar
+    val BarBorder: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.barBorder
+    val Selected: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.selected
+    val PlaceholderIcon: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.placeholderIcon
+    val SwitchOff: Color
+        @Composable @ReadOnlyComposable
+        get() = LocalPalette.current.switchOff
 
     // Same in both themes.
     val Accent = Color(0xFFFA2D48)
@@ -132,18 +160,42 @@ private val GhostlyTypography = Typography(
 
 private fun Palette.scheme() = if (isDark) {
     darkColorScheme(
-        primary = text, onPrimary = background, background = background, onBackground = text,
-        surface = surface, onSurface = text, surfaceVariant = card, onSurfaceVariant = textSecondary,
-        surfaceContainer = card, surfaceContainerHigh = card, surfaceContainerHighest = cardHigh, surfaceContainerLow = surface,
-        outline = outline, outlineVariant = outline, secondaryContainer = cardHigh, onSecondaryContainer = text,
+        primary = text,
+        onPrimary = background,
+        background = background,
+        onBackground = text,
+        surface = surface,
+        onSurface = text,
+        surfaceVariant = card,
+        onSurfaceVariant = textSecondary,
+        surfaceContainer = card,
+        surfaceContainerHigh = card,
+        surfaceContainerHighest = cardHigh,
+        surfaceContainerLow = surface,
+        outline = outline,
+        outlineVariant = outline,
+        secondaryContainer = cardHigh,
+        onSecondaryContainer = text,
         error = GhostlyColors.Accent,
     )
 } else {
     lightColorScheme(
-        primary = text, onPrimary = background, background = background, onBackground = text,
-        surface = surface, onSurface = text, surfaceVariant = card, onSurfaceVariant = textSecondary,
-        surfaceContainer = card, surfaceContainerHigh = card, surfaceContainerHighest = cardHigh, surfaceContainerLow = surface,
-        outline = outline, outlineVariant = outline, secondaryContainer = cardHigh, onSecondaryContainer = text,
+        primary = text,
+        onPrimary = background,
+        background = background,
+        onBackground = text,
+        surface = surface,
+        onSurface = text,
+        surfaceVariant = card,
+        onSurfaceVariant = textSecondary,
+        surfaceContainer = card,
+        surfaceContainerHigh = card,
+        surfaceContainerHighest = cardHigh,
+        surfaceContainerLow = surface,
+        outline = outline,
+        outlineVariant = outline,
+        secondaryContainer = cardHigh,
+        onSecondaryContainer = text,
         error = GhostlyColors.Accent,
     )
 }

@@ -21,6 +21,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,11 +41,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ghostmikz.ghostly.data.indexLetter
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
-/** Where each letter's run starts in a list: the first item filed under it. */
+/** The first item filed under each letter. */
 data class LetterSection(val letter: String, val index: Int)
 
 /** The letters of [names] in list order, each at its first item. */
@@ -58,10 +60,8 @@ fun letterSections(names: List<String>): List<LetterSection> {
 }
 
 /**
- * The A–Z strip down the right edge of a long list: touch or drag it to jump to a
- * letter. Only shown with enough items to need it, while the list is scrolling
- * past its header ([scrolling]) and a moment after, or while a finger is on it,
- * so it doesn't sit over the rows' own buttons.
+ * The A–Z strip down the right edge of a long list. Only shown while the list scrolls past its
+ * header, or while a finger is on it, so it doesn't cover the rows' own buttons.
  */
 @Composable
 fun BoxScope.FastScrollLetters(
@@ -74,13 +74,14 @@ fun BoxScope.FastScrollLetters(
     if (sections.size < 2 || itemCount < MIN_ITEMS) return
     val scope = rememberCoroutineScope()
     val tick = rememberTick()
-    var heightPx by remember { androidx.compose.runtime.mutableIntStateOf(1) }
+    var heightPx by remember { mutableIntStateOf(1) }
     var active by remember { mutableStateOf<Int?>(null) }
-    var fingerY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var fingerY by remember { mutableFloatStateOf(0f) }
     var lingering by remember { mutableStateOf(false) }
     LaunchedEffect(scrolling, active) {
-        if (scrolling || active != null) lingering = true
-        else {
+        if (scrolling || active != null) {
+            lingering = true
+        } else {
             delay(LINGER_MS)
             lingering = false
         }
@@ -104,7 +105,7 @@ fun BoxScope.FastScrollLetters(
         contentAlignment = Alignment.TopEnd,
     ) {
         AnimatedVisibility(scrolling || lingering || active != null, enter = fadeIn(), exit = fadeOut()) {
-            // Every other letter becomes a dot when they would be squeezed too close.
+            // Letters that would be squeezed too close become dots.
             val density = LocalDensity.current
             val roomy = with(density) { heightPx.toDp() } / sections.size >= 14.dp
             Column(
@@ -129,11 +130,13 @@ fun BoxScope.FastScrollLetters(
                 verticalArrangement = Arrangement.SpaceEvenly,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                sections.forEachIndexed { i, s ->
+                sections.forEachIndexed { i, section ->
                     Text(
-                        if (roomy || i % 2 == 0) s.letter else "•",
+                        if (roomy || i % 2 == 0) section.letter else "•",
                         color = if (i == active) GhostlyColors.Accent else GhostlyColors.TextSecondary,
-                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
                     )
                 }
             }
