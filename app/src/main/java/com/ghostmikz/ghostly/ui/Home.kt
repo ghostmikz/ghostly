@@ -61,14 +61,12 @@ fun HomeScreen(library: Library, actions: LibraryActions, bottomPad: Dp, loading
     val randomPicks = remember(songs) { songs.shuffled().take(30) }
     // Recent Albums / Artists: the albums and artists behind what was played lately.
     val recentAlbums = remember(stats, byId, library.albums) {
-        val albumsById = library.albums.associateBy { it.id }
         stats.entries.sortedByDescending { it.value.lastPlayed }
-            .mapNotNull { byId[it.key]?.albumId }.distinct().mapNotNull { albumsById[it] }.take(12)
+            .mapNotNull { e -> byId[e.key]?.let { library.album(it.albumId) } }.distinctBy { it.id }.take(12)
     }
     val recentArtists = remember(stats, byId, library.artists) {
-        val artistsByName = library.artists.associateBy { it.name }
         stats.entries.sortedByDescending { it.value.lastPlayed }
-            .mapNotNull { byId[it.key]?.artist }.distinct().mapNotNull { artistsByName[it] }.take(12)
+            .mapNotNull { e -> byId[e.key]?.let { library.artist(it.artist) } }.distinctBy { it.name }.take(12)
     }
     // Top This Week (Namida's "Top recents"), from Replay's listening record.
     val topWeek by androidx.compose.runtime.produceState(emptyList<Song>(), byId, stats) {

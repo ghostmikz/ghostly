@@ -54,7 +54,21 @@ data class Library(
     val songs: List<Song> = emptyList(),
     val albums: List<Album> = emptyList(),
     val artists: List<Artist> = emptyList(),
-)
+    /** The lead artist's name for each credit that names several. */
+    private val leads: Map<String, String> = emptyMap(),
+) {
+    /** By every id Android gave its songs: an album in several folders has more than one. */
+    private val albumsById: Map<Long, Album> by lazy {
+        HashMap<Long, Album>().apply { albums.forEach { a -> a.songs.forEach { put(it.albumId, a) } } }
+    }
+    private val artistsByName: Map<String, Artist> by lazy { artists.associateBy { it.name.lowercase() } }
+
+    /** The album a song with this [Song.albumId] is in. */
+    fun album(albumId: Long): Album? = albumsById[albumId]
+
+    /** The artist called [name], or for a song's whole credit ("A feat. B") the lead one. */
+    fun artist(name: String): Artist? = artistsByName[(leads[name] ?: name).lowercase()]
+}
 
 /** Reads every music file Android's media scanner knows about. Nothing online. */
 object MusicRepository {
@@ -105,10 +119,15 @@ object MusicRepository {
                     )
                 )
         }
-        val albums = songs.groupBy { it.albumId }.map { (id, list) ->
-            val sorted = list.sortedWith(compareBy({ it.track / 1000 }, { it.track % 1000 }, { it.title.lowercase() }))
+        val credits = ArtistCredits(songs.map { it.artist })
+        val albums = AlbumParts.join(songs.groupBy { it.albumId }) { credits.of(it.artist) }.map { list ->
+            // The disc from the tag, or else from a folder named "CD2".
+            val sorted = list.sortedWith(compareBy(
+                { s -> (s.track / 1000).takeIf { it > 0 } ?: AlbumParts.discOf(s.folder) },
+                { it.track % 1000 }, { it.title.lowercase() },
+            ))
             Album(
-                id = id,
+                id = list.minOf { it.albumId },
                 title = sorted.first().album,
                 artist = sorted.groupingBy { it.artist }.eachCount().maxBy { it.value }.key,
                 year = sorted.maxOf { it.year },
@@ -118,16 +137,22 @@ object MusicRepository {
         // Each artist's albums in one pass over the albums (already in name order).
         val albumsByArtist = HashMap<String, MutableList<Album>>()
         for (album in albums) {
-            album.songs.mapTo(HashSet()) { it.artist }.forEach { albumsByArtist.getOrPut(it) { ArrayList() } += album }
+            album.songs.flatMapTo(HashSet()) { s -> credits.of(s.artist).map { it.lowercase() } }.forEach { albumsByArtist.getOrPut(it) { ArrayList() } += album }
         }
-        val artists = songs.groupBy { it.artist }.map { (name, list) ->
+        // A song is under every artist it names; "Kiyo" and "kiyo" are one, spelled the way most songs do.
+        val songsByArtist = LinkedHashMap<String, MutableList<Pair<String, Song>>>()
+        for (song in songs) for (name in credits.of(song.artist)) {
+            songsByArtist.getOrPut(name.lowercase()) { ArrayList() } += name to song
+        }
+        val artists = songsByArtist.map { (key, list) ->
             Artist(
-                name = name,
-                songs = list.sortedByName { it.title },
-                albums = albumsByArtist[name].orEmpty(),
+                name = list.groupingBy { it.first }.eachCount().maxBy { it.value }.key,
+                songs = list.map { it.second }.sortedByName { it.title },
+                albums = albumsByArtist[key].orEmpty(),
             )
         }.sortedByName { it.name }
-        return Library(songs.sortedByName { it.title }, albums, artists)
+        val leads = songs.mapTo(HashSet()) { it.artist }.associateWith { credits.of(it).first() }.filter { (credit, lead) -> credit != lead }
+        return Library(songs.sortedByName { it.title }, albums, artists, leads)
     }
 
     /** What the duplicate finder shows about each copy: its file name, format, size and bitrate. */

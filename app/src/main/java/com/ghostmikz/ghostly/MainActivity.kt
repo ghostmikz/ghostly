@@ -510,9 +510,9 @@ private fun Main(vm: PlayerViewModel) {
                     CollectionScreen("Recently Played", "Your listening history", { m, c -> SymbolCover(BitChordIcons.Clock, m, c) },
                         songs, currentId, actions, bottomPad, emptyText = "Songs you play show up here.")
                 }
-                is Screen.AlbumScreen -> library.albums.find { it.id == top.id }
+                is Screen.AlbumScreen -> library.album(top.id)
                     ?.let { AlbumPage(it, currentId, actions, bottomPad) } ?: LaunchedEffect(top) { back() }
-                is Screen.ArtistScreen -> library.artists.find { it.name == top.name }
+                is Screen.ArtistScreen -> library.artist(top.name)
                     ?.let { ArtistPage(it, currentId, actions, bottomPad) } ?: LaunchedEffect(top) { back() }
                 is Screen.PlaylistScreen -> {
                     val all by com.ghostmikz.ghostly.data.Playlists.playlists.collectAsState()
@@ -530,8 +530,8 @@ private fun Main(vm: PlayerViewModel) {
                         val start = replay.summary?.songs?.getOrNull(i)?.song?.id
                         actions.play(chart, chart.indexOfFirst { it.id == start }.coerceAtLeast(0), false, "Replay")
                     },
-                    onOpenArtist = { name -> if (library.artists.any { it.name == name }) push(Screen.ArtistScreen(name)) },
-                    onOpenAlbum = { id -> id?.toLongOrNull()?.takeIf { a -> library.albums.any { it.id == a } }?.let { push(Screen.AlbumScreen(it)) } },
+                    onOpenArtist = { name -> if (library.artist(name) != null) push(Screen.ArtistScreen(name)) },
+                    onOpenAlbum = { id -> id?.toLongOrNull()?.takeIf { library.album(it) != null }?.let { push(Screen.AlbumScreen(it)) } },
                     onShare = { replayShare = null; showReplayShare = true },
                     // Its heading makes its own room for the status bar (TopBarSpace).
                     contentPadding = PaddingValues(top = 68.dp, bottom = bottomPad),

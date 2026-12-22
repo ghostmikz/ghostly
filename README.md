@@ -124,6 +124,8 @@ looks, the Quick Settings tile, playlist file import and export, and the tag edi
 credits [Mochy Music](https://github.com/realidkroo/Mochy-Music) (GPLv3) for the Vinyl and Poster ideas.
 Liquid Glass uses [Kyant0/backdrop](https://github.com/Kyant0/backdrop) (Apache License 2.0),
 included in `app/src/main/java/com/ghostmikz/ghostly/ui/backdrop`.
+The artist names that are never split, and the way albums kept in several folders are joined, follow
+[Shift](https://github.com/isaiahscape/shift) (GPLv3).
 Font: [Inter](https://rsms.me/inter/) (SIL Open Font License).
 The bit-perfect output in `playback/bitperfect` and `app/src/main/cpp/bitperfect` comes from BitChord,
 which adapted it from [Mornye](https://github.com/mornyeapp/Mornye) (LGPL-3.0). It is built with
