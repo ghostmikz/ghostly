@@ -9,10 +9,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.ghostmikz.ghostly.data.Library
 import com.ghostmikz.ghostly.data.stats.ListeningStats
 import com.ghostmikz.ghostly.data.stats.ReplayPeriod
 import com.ghostmikz.ghostly.data.stats.ReplaySummary
 import com.ghostmikz.ghostly.data.stats.artRef
+import com.ghostmikz.ghostly.data.stats.withAlbumsJoined
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -36,7 +38,7 @@ class ReplayState(
  * merging files for a page that isn't on screen, and makes reopening it re-read.
  */
 @Composable
-fun rememberReplayState(active: Boolean): Pair<ReplayState, (ReplayPeriod) -> Unit> {
+fun rememberReplayState(active: Boolean, library: Library): Pair<ReplayState, (ReplayPeriod) -> Unit> {
     var period by rememberSaveable { mutableStateOf(ReplayPeriod.THIS_YEAR) }
     var summary by remember { mutableStateOf<ReplaySummary?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -58,7 +60,8 @@ fun rememberReplayState(active: Boolean): Pair<ReplayState, (ReplayPeriod) -> Un
         summary = ListeningStats.summary(period)
         loading = false
     }
-    return ReplayState(period, summary, loading, memberSince) to
+    val shown = remember(summary, library) { summary?.withAlbumsJoined(library) }
+    return ReplayState(period, shown, loading, memberSince) to
         { next: ReplayPeriod -> period = next }
 }
 

@@ -16,9 +16,9 @@ import com.ghostmikz.ghostly.data.MusicRepository
 import com.ghostmikz.ghostly.data.Playlists
 import com.ghostmikz.ghostly.data.Prefs
 import com.ghostmikz.ghostly.data.Song
+import com.ghostmikz.ghostly.data.askedFor
 import com.ghostmikz.ghostly.data.sortedForLibrary
 import com.ghostmikz.ghostly.ui.toMediaItem
-import java.util.Locale
 
 /**
  * What Android Auto and other media browsers see: a root of folders, each a list of songs. A song
@@ -136,15 +136,8 @@ internal class AutoLibrary(private val context: Context) {
     }
 
     suspend fun search(query: String): List<MediaItem> {
-        val words =
-            query.trim().take(MAX_SEARCH_QUERY_CHARS).lowercase(Locale.ROOT).split(Regex("\\s+")).filter {
-                it.isNotEmpty()
-            }
-        if (words.isEmpty()) return emptyList()
-        return library().songs.filter { song ->
-            val text = "${song.title} ${song.artist} ${song.album}".lowercase(Locale.ROOT)
-            words.all { it in text }
-        }.take(MAX_SEARCH_RESULTS).map { it.asRow(SEARCH_FOLDER + query) }
+        val found = library().songs.askedFor(query.trim().take(MAX_SEARCH_QUERY_CHARS))
+        return found.take(MAX_SEARCH_RESULTS).map { it.asRow(SEARCH_FOLDER + query) }
     }
 
     /** Turns what a car or voice command asks for into playable items. */

@@ -20,6 +20,7 @@ import com.ghostmikz.ghostly.data.MusicRepository
 import com.ghostmikz.ghostly.data.Prefs
 import com.ghostmikz.ghostly.data.Song
 import com.ghostmikz.ghostly.data.SongKeys
+import com.ghostmikz.ghostly.data.askedFor
 import com.ghostmikz.ghostly.playback.PlaybackService
 import com.ghostmikz.ghostly.playback.QueueShuffle
 import com.ghostmikz.ghostly.playback.QueueTier
@@ -27,7 +28,6 @@ import com.ghostmikz.ghostly.playback.asQueueEntry
 import com.ghostmikz.ghostly.playback.queueEntryId
 import com.ghostmikz.ghostly.playback.queueTier
 import com.ghostmikz.ghostly.ui.lyrics.PlaybackPosition
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -253,15 +253,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 while (controller == null) delay(50)
                 _library.first { it.songs.isNotEmpty() }.songs
             } ?: return@launch
-            val words = query.orEmpty().lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
-            val found = if (words.isEmpty()) {
-                emptyList()
-            } else {
-                songs.filter { song ->
-                    val text = "${song.title} ${song.artist} ${song.album}".lowercase(Locale.ROOT)
-                    words.all { it in text }
-                }
-            }
+            val found = songs.askedFor(query)
             if (found.isNotEmpty()) play(found, from = "Search") else play(songs, shuffle = true)
         }
     }

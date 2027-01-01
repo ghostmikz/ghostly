@@ -31,6 +31,16 @@ class SongSearchTest {
         assertTrue(song(5, "Хайр", artist = "X").matchesQuery("хайр"))
     }
 
+    @Test fun voiceSearchFindsWhatSearchFinds() {
+        val halo = song(2, "Halo", artist = "Beyoncé")
+        val songs = listOf(oneMoreTime, halo)
+        assertEquals(listOf(halo), songs.askedFor("beyonce"))
+        assertEquals(listOf(oneMoreTime), songs.askedFor("Discovery punk"))
+        // Nothing asked for is not everything: the callers shuffle the library then.
+        assertEquals(emptyList<Song>(), songs.askedFor("  "))
+        assertEquals(emptyList<Song>(), songs.askedFor(null))
+    }
+
     @Test fun fileNameIsSearchedWithoutExtension() {
         val untagged = song(6, "track01", artist = "<unknown>", file = "Tron - Veranda.mp3")
         assertTrue(untagged.matchesQuery("tron veranda"))

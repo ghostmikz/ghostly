@@ -466,7 +466,7 @@ private fun Main(vm: PlayerViewModel) {
     var showReplayShare by rememberSaveable { mutableStateOf(false) }
     val replayOpen = stack.lastOrNull() is Screen.Replay || replayStory != null || showReplayShare ||
         (tab == 1 && stack.isEmpty())
-    val (replay, setReplayPeriod) = rememberReplayState(replayOpen)
+    val (replay, setReplayPeriod) = rememberReplayState(replayOpen, library)
     val replayCards = remember(replay.summary) { replay.summary?.takeUnless { it.isEmpty }?.cards().orEmpty() }
     val lastfmUser by Prefs.lastfmUser.collectAsStateWithLifecycle()
     val replayHolderName = replayHolder(lastfmUser)

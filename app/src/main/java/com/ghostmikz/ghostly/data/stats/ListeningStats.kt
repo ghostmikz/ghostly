@@ -3,6 +3,7 @@ package com.ghostmikz.ghostly.data.stats
 
 import android.content.Context
 import android.util.Log
+import com.ghostmikz.ghostly.data.Library
 import com.ghostmikz.ghostly.data.Song
 import java.io.File
 import java.time.DayOfWeek
@@ -975,4 +976,18 @@ data class ReplaySummary(
         .filter { it.value > 0 }
         .maxByOrNull { it.value }
         ?.index
+}
+
+/**
+ * Adds up the rows that are one album in [library]. Listening is kept by Android's album id, and an
+ * album in several folders has one per folder.
+ */
+fun ReplaySummary.withAlbumsJoined(library: Library): ReplaySummary {
+    val joined = albums
+        .groupBy { row -> row.browseId?.toLongOrNull()?.let { library.album(it)?.id } ?: row }
+        .values
+        // The most played part comes first, so its cover stands for the album.
+        .map { parts -> parts.first().copy(ms = parts.sumOf { it.ms }, plays = parts.sumOf { it.plays }) }
+        .sortedWith(compareByDescending<RankedEntry> { it.ms }.thenByDescending { it.plays })
+    return copy(albums = joined, distinctAlbums = joined.size)
 }

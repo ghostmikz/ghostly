@@ -7,6 +7,10 @@ fun Song.matchesQuery(query: String): Boolean {
     return words.isEmpty() || words.all { searchText.contains(it) }
 }
 
+/** What a voice search asks for, or nothing when it names nothing. */
+internal fun List<Song>.askedFor(query: String?): List<Song> =
+    if (query.isNullOrBlank()) emptyList() else filter { it.matchesQuery(query) }
+
 /** Folded like the names they are looked for in. */
 internal fun queryWords(query: String): List<String> = query.split(' ').filter { it.isNotEmpty() }.map(::foldForSearch)
 
